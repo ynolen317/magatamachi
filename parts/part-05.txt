@@ -1,0 +1,1025 @@
+Colors.push(key);
+      }
+      document.querySelectorAll("[data-color-filter]").forEach(function(x){
+        var k = x.getAttribute("data-color-filter");
+        var active = k === "all"
+          ? filterColors.length === 0
+          : filterColors.indexOf(k) >= 0;
+        x.classList.toggle("active", active);
+        x.setAttribute("aria-pressed", active ? "true" : "false");
+      });
+      renderDeckBuilder(true);
+    });
+  });
+  $("filter-tribe").addEventListener("change", function(){ filterTribe = this.value; renderDeckBuilder(true); });
+  $("filter-cost").addEventListener("change", function(){ filterCost = this.value; renderDeckBuilder(true); });
+  $("filter-search").addEventListener("input", function(){ filterSearch = this.value.trim(); renderDeckBuilder(true); });
+  $("filter-indeck").addEventListener("click", function(){
+    filterInDeck = !filterInDeck;
+    this.classList.toggle("active", filterInDeck);
+    this.setAttribute("aria-pressed", filterInDeck ? "true" : "false");
+    renderDeckBuilder(true);
+  });
+  /* ソートのプルダウン。同じ項目を選び直すたび昇順⇔降順が切り替わり、
+     現在の項目と方向をボタンに表示する。 */
+  var sortBtn = $("sort-btn"), sortMenu = $("sort-menu");
+  function setSortMenuOpen(open){
+    sortMenu.hidden = !open;
+    sortBtn.setAttribute("aria-expanded", open ? "true" : "false");
+  }
+  function renderSortBtn(){
+    $("sort-btn-text").textContent = sortKey
+      ? SORT_LABELS[sortKey] + (sortDir > 0 ? " ↑昇順" : " ↓降順")
+      : "なし";
+    sortMenu.querySelectorAll("[data-sort-key]").forEach(function(opt){
+      var key = opt.getAttribute("data-sort-key");
+      opt.setAttribute("aria-selected", key === sortKey ? "true" : "false");
+      opt.textContent = SORT_LABELS[key] +
+        (key === sortKey ? (sortDir > 0 ? " ↑昇順" : " ↓降順") : "");
+    });
+  }
+  sortBtn.addEventListener("click", function(){
+    setSortMenuOpen(sortMenu.hidden);
+  });
+  sortMenu.addEventListener("click", function(e){
+    var opt = e.target.closest("[data-sort-key]");
+    if(!opt) return;
+    var key = opt.getAttribute("data-sort-key");
+    if(key === sortKey) sortDir = -sortDir; /* 2回目は降順、3回目で昇順 */
+    else { sortKey = key; sortDir = 1; }    /* 1回目は昇順 */
+    renderSortBtn();
+    setSortMenuOpen(false);
+    sortBtn.focus({preventScroll:true});
+    renderDeckBuilder(true);
+  });
+  document.addEventListener("click", function(e){
+    if(!sortMenu.hidden && !e.target.closest(".sort-dropdown"))
+      setSortMenuOpen(false);
+  });
+  document.addEventListener("keydown", function(e){
+    if(e.key === "Escape" && !sortMenu.hidden){
+      setSortMenuOpen(false);
+      sortBtn.focus({preventScroll:true});
+    }
+  });
+  renderSortBtn();
+})();
+
+/* resetPoolScroll: 絞り込みを変えたときだけカード一覧を先頭に戻す。
+   枚数の増減では一覧のスクロール位置を保つ。 */
+function renderDeckBuilder(resetPoolScroll){
+  var total = deckTotal(deckCounts);
+  var colorsUsed = deckColorsUsed(deckCounts);
+  var totalEl = $("deck-total");
+  totalEl.textContent = total;
+  totalEl.classList.toggle("over", total > DECK_SIZE);
+  $("deck-bar").style.width = Math.min(100, total / DECK_SIZE * 100) + "%";
+  var msg = $("deck-msg");
+  if(colorsUsed.length > MAX_COLORS){
+    msg.textContent = "色が" + colorsUsed.length + "色あります。無色を除いて2色までにしてください。";
+    msg.className = "msg err";
+  } else if(total === DECK_SIZE){ msg.textContent = "デッキ完成！このまま戦えます。"; msg.className = "msg ok"; }
+  else if(total < DECK_SIZE){ msg.textContent = "あと " + (DECK_SIZE-total) + " 枚入れてください。"; msg.className = "msg"; }
+  else { msg.textContent = (total-DECK_SIZE) + " 枚多いです。減らしてください。"; msg.className = "msg err"; }
+  $("btn-deck-battle").disabled = !deckValid(deckCounts);
+
+  var byColor = {};
+  CARDS.forEach(function(c,i){ if(deckCounts[i]) byColor[c.color] = (byColor[c.color]||0) + deckCounts[i]; });
+  $("deck-colors").innerHTML = COLOR_ORDER.filter(function(k){ return byColor[k]; }).map(function(k){
+    return '<span class="color-chip color-' + k + '">' + CARD_COLORS[k] + ' ' + byColor[k] + '枚</span>';
+  }).join("") || '<span class="color-chip">まだ何も入っていません</span>';
+
+  var shown = sortCards(CARDS.filter(function(c){
+    if(filterColors.length && filterColors.indexOf(c.color) < 0) return false;
+    if(filterTribe && c.tribe !== filterTribe) return false;
+    if(filterCost && (filterCost === "10+" ? c.cost < 10 : c.cost !== +filterCost)) return false;
+    if(filterInDeck && deckCounts[c.idx] === 0) return false;
+    if(filterSearch && c.name.indexOf(filterSearch) < 0 &&
+       c.effect.indexOf(filterSearch) < 0 &&
+       effectPlainText(c.effect).indexOf(filterSearch) < 0 &&
+       c.tribe.indexOf(filterSearch) < 0) return false;
+    return true;
+  }));
+  $("pool-count").textContent = "表示 " + shown.length + " 種 / 全" + CARDS.length + "種";
+  /* Text list only: card name, parameters, and the full effect text.
+     The list scrolls inside #card-pool; keep its position across re-renders. */
+  var pool = $("card-pool");
+  var poolScroll = resetPoolScroll ? 0 : pool.scrollTop;
+  pool.innerHTML = shown.length ?
+    '<div class="pool-head" aria-hidden="true"><span>カード名</span><span>パラメータ</span><span>効果</span><span>枚数</span></div>' +
+    shown.map(function(card){
+      var i = card.idx, n = deckCounts[i];
+      var colorBlocked = n === 0 && card.color !== "colorless" &&
+        colorsUsed.indexOf(card.color) < 0 && colorsUsed.length >= MAX_COLORS;
+      return '<div class="pool-item' + (n > 0 ? " in-deck" : "") + '" role="listitem">' +
+        '<div class="pool-main">' +
+          '<div class="pool-name">' + esc(card.name) + '</div>' +
+          '<div class="pool-meta">' +
+            '<span class="pool-color color-' + cardColorKey(card) + '">' + cardColorLabel(card) + '</span>' +
+            '<span class="pool-tribe">' + esc(card.tribe) + '</span>' +
+          '</div>' +
+        '</div>' +
+        '<div class="pool-params">' +
+          '<span class="pool-param"><small>魔力</small><b>' + card.cost + '</b></span>' +
+          '<span class="pool-param atk" title="火力">' + ATK_SVG + '<b>' + card.atk + '</b></span>' +
+          '<span class="pool-param" title="体力">' + HP_SVG + '<b>' + card.hp + '</b></span>' +
+        '</div>' +
+        (card.effect
+          ? '<p class="pool-effect">' + effectHTML(card.effect) + '</p>'
+          : '<p class="pool-effect none">効果なし</p>') +
+        '<div class="count-row">' +
+          '<button type="button" class="count-btn" data-dec="' + i + '" ' + (n===0?"disabled":"") + ' aria-label="' + esc(card.name) + 'を1枚減らす">−</button>' +
+          '<span class="count-num">' + n + '<small> /' + maxCopiesOf(card) + '</small></span>' +
+          '<button type="button" class="count-btn" data-inc="' + i + '" ' + ((n>=maxCopiesOf(card)||colorBlocked)?"disabled":"") +
+            ' title="' + (colorBlocked ? "色は2色まで（無色を除く）"
+              : (isObject(card) ? "オブジェクトは同名2枚まで" : "")) + '" aria-label="' + esc(card.name) + 'を1枚増やす">＋</button>' +
+        '</div></div>';
+    }).join("")
+    : '<p class="pool-empty">条件に合うカードがありません。</p>';
+  pool.scrollTop = poolScroll;
+
+  $("code-export").value = encodeDeck(deckCounts);
+}
+$("card-pool").addEventListener("click", function(e){
+  var inc = e.target.closest("[data-inc]"), dec = e.target.closest("[data-dec]");
+  if(inc){ var i = +inc.getAttribute("data-inc"); if(deckCounts[i] < maxCopiesOf(CARDS[i])) deckCounts[i]++; }
+  else if(dec){ var j = +dec.getAttribute("data-dec"); if(deckCounts[j] > 0) deckCounts[j]--; }
+  else return;
+  renderDeckBuilder();
+});
+$("btn-deck-recommend").addEventListener("click", function(){
+  setSamplePanelOpen($("sample-modal").hidden);
+});
+$("btn-deck-clear").addEventListener("click", function(){
+  deckCounts = CARDS.map(function(){return 0;}); renderDeckBuilder();
+});
+$("btn-code-copy").addEventListener("click", function(){
+  var ta = $("code-export");
+  ta.select();
+  var done = function(){ setCodeMsg("コードをコピーしました。メモやファイルに保管してください。", "ok"); };
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(ta.value).then(done, function(){
+      try{ document.execCommand("copy"); done(); }
+      catch(e){ setCodeMsg("コピーできませんでした。コードを選択して手動でコピーしてください。", "err"); }
+    });
+  } else {
+    try{ document.execCommand("copy"); done(); }
+    catch(e){ setCodeMsg("コピーできませんでした。コードを選択して手動でコピーしてください。", "err"); }
+  }
+});
+$("btn-code-download").addEventListener("click", function(){
+  var blob = new Blob([$("code-export").value + "\n"], {type:"text/plain;charset=utf-8"});
+  var a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "magatamachi-deck.txt";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function(){ URL.revokeObjectURL(a.href); }, 2000);
+  setCodeMsg("デッキコードをファイルに保存しました。", "ok");
+});
+$("btn-code-load").addEventListener("click", function(){
+  var res = decodeDeck($("code-import").value);
+  if(res.error){ setCodeLoadMsg("読み取り失敗", "err"); return; }
+  deckCounts = res.counts;
+  renderDeckBuilder();
+  setCodeLoadMsg("読み込み成功", "ok");
+});
+/* 読み込み結果はボタンの右の固定領域に出す（下には出さない）。
+   コピー／保存のメッセージと同時に出ないよう、互いに消し合う。 */
+function setCodeLoadMsg(text, cls){
+  var el = $("code-load-msg");
+  el.textContent = text; el.className = "code-load-msg " + (cls||"");
+  $("code-msg").textContent = "";
+}
+function setCodeMsg(text, cls){
+  var el = $("code-msg"); el.textContent = text; el.className = "msg " + (cls||"");
+  var load = $("code-load-msg");
+  load.textContent = ""; load.className = "code-load-msg";
+}
+function renderTitleStatus(){
+  var total = deckTotal(deckCounts);
+  $("title-deck-status").innerHTML = deckValid(deckCounts)
+    ? "現在のデッキ：<b>" + total + " / 30枚</b>（対戦可能）"
+    : '現在のデッキ：<b>' + total + ' / 30枚</b> <span class="warn">— 30枚・2色以内にすると対戦できます</span>';
+}
+/* 初回起動時にシングルモードを選んだら、対戦前にデッキ編集画面を挟む。
+   デッキ編集の「このデッキで戦う」からそのままシングル対戦に入れる。
+   2回目以降は従来どおり直接開始する。 */
+var singleFirstPickDone = false;
+$("btn-single").addEventListener("click", function(){
+  if(!singleFirstPickDone){
+    singleFirstPickDone = true;
+    showScreen("deck");
+    return;
+  }
+  if(!deckValid(deckCounts)){ showScreen("deck"); return; }
+  startBattle();
+});
+$("btn-deck-battle").addEventListener("click", function(){
+  if(deckValid(deckCounts)) startBattle();
+});
+
+/* ================= Battle state =================
+   プレイヤー番号は 0 / 1 の2人分。YOU は「自分の番号」、CPU は
+   「相手の番号」を指す（シングルでは 0=自分・1=CPU、オンラインでは
+   0=ホスト・1=ゲストで、YOU/CPU は端末ごとに反転する）。
+   盤面の描画・操作可否は YOU/CPU 基準なので、そのまま両対応になる。
+   CPUの自動操作だけはシングルモードでのみ動かす。 */
+var YOU = 0, CPU = 1;
+var battleMode = "single"; /* "single" | "online" */
+var G = null;
+var gameToken = 0;
+var uidSeq = 1;
+
+function makeInstances(counts){
+  var list = [];
+  CARDS.forEach(function(card,i){
+    for(var k=0;k<counts[i];k++)
+      list.push({uid:uidSeq++, cardId:card.id, hp:card.hp, maxHp:card.hp, campfireHpBonus:0, atkBonus:0, tempAtk:0, costBonus:0, worldTreeBySource:{}, defeatedByAttackDamage:false, cannotSerial:-1, cannotDeploySerial:-1, cannotSummonSerial:-1, noDamageSerial:-1, grantedFirst:false, grantedLast:false, turnHpApplied:false, damaged:false, zeroHpAlive:false, faceDown:false, canDeploy:false, revivedOnce:false, reviveCount:0, drugDefeat:false, parasiteSpawn:false, benchSlot:null});
+  });
+  return shuffle(list);
+}
+function newPlayer(counts){
+  return { life:START_LIFE, magatama:0, deck:makeInstances(counts),
+           hand:[], bench:[], field:null, grave:[] };
+}
+function cardOf(inst){ return CARD_BY_ID[inst.cardId]; }
+function ownerOf(inst){
+  if(!G) return -1;
+  for(var p=0;p<2;p++){
+    var pl = G.players[p];
+    if(pl.field === inst || pl.bench.indexOf(inst) >= 0 ||
+       pl.hand.indexOf(inst) >= 0 || pl.grave.indexOf(inst) >= 0) return p;
+  }
+  return -1;
+}
+function fieldInsts(p){
+  var pl = G.players[p];
+  return pl.bench.concat(pl.field ? [pl.field] : []);
+}
+function allFieldPairs(){
+  var pairs = [];
+  [0,1].forEach(function(side){
+    fieldInsts(side).forEach(function(x){ pairs.push({owner:side, inst:x}); });
+  });
+  return pairs;
+}
+function findInstByUid(uid){
+  if(!G || uid == null) return null;
+  for(var p=0;p<2;p++){
+    var pl = G.players[p];
+    var zones = [["山札",pl.deck],["手札",pl.hand],["待機",pl.bench],
+                 ["戦場",pl.field ? [pl.field] : []],["墓地",pl.grave]];
+    for(var i=0;i<zones.length;i++){
+      var inst = zones[i][1].find(function(x){ return x.uid === uid; });
+      if(inst) return {owner:p, inst:inst, zone:zones[i][0]};
+    }
+  }
+  return null;
+}
+/* 常時効果のうち、今の場所で働いているものだけを返す */
+function activePassiveOps(p, inst){
+  if(!G || inst.faceDown) return [];
+  var z = zoneOf(p, inst), ops = [];
+  if(darkActive() && z === "待機") return []; /* 暗黒：待機の常時効果も止まる */
+  cardOf(inst).effects.forEach(function(e){
+    if(e.trig !== "常時" || !e.ops) return;
+    if(e.pos === "場" && z !== "待機" && z !== "戦場") return;
+    if(e.pos && e.pos !== "場" && e.pos !== z) return;
+    e.ops.forEach(function(op){ ops.push(op); });
+  });
+  return ops;
+}
+function hasPassiveOp(p, inst, type){
+  return activePassiveOps(p, inst).some(function(op){ return op.t === type; });
+}
+function passiveSources(p, type){
+  var found = [];
+  fieldInsts(p).forEach(function(x){
+    activePassiveOps(p, x).forEach(function(op){
+      if(op.t === type) found.push({source:x, op:op});
+    });
+  });
+  return found;
+}
+/* カメレオン：場にいる間、相手の戦場のカードと同じ属性として扱う */
+function effectiveColor(p, inst, seen){
+  var card = cardOf(inst);
+  if(G && !seen && hasPassiveOp(p, inst, "passiveChameleon")){
+    var oppField = G.players[opp(p)].field;
+    if(oppField) return effectiveColor(opp(p), oppField, true);
+  }
+  return card.color;
+}
+function colorMatches(p, inst, color){
+  return effectiveColor(p, inst) === color || cardOf(inst).allColors;
+}
+/* 透明人間・忍者・サメ：効果で選ばれない（範囲効果は受ける） */
+function canBeChosenByEffect(owner, inst, sourceOwner){
+  var z = zoneOf(owner, inst);
+  if(z !== "待機" && z !== "戦場") return true;
+  if(activePassiveOps(owner, inst).some(function(op){
+    return op.t === "passiveUntargetable" &&
+      (op.scope === "all" || sourceOwner !== owner);
+  })) return false;
+  /* ゴブリン盾兵：自分の場のゴブリンは効果で選ばれない（両者の効果とも） */
+  var tribe = cardOf(inst).tribe;
+  if(fieldInsts(owner).some(function(x){
+    return activePassiveOps(owner, x).some(function(op){
+      return op.t === "passiveTribeUntargetable" && op.tribe === tribe;
+    });
+  })) return false;
+  /* 守護の像：待機にいる間、自分の待機のオブジェクトは相手の
+     効果で選ばれない（守護の像自身も含む。自分の効果では選べる） */
+  if(z === "待機" && fieldInsts(owner).some(function(x){
+    return activePassiveOps(owner, x).some(function(op){
+      return op.t === "passiveBenchTribeUntargetable" && op.tribe === tribe &&
+        (op.scope !== "opp" || sourceOwner !== owner);
+    });
+  })) return false;
+  return true;
+}
+/* ツタ・地縛霊：効果で移動しない（破壊・消滅は移動に含めない） */
+function effectMoveBlocked(owner, inst){
+  var z = zoneOf(owner, inst);
+  if(z !== "待機" && z !== "戦場") return false;
+  if(hasPassiveOp(owner, inst, "passiveMoveBlockSelf")) return true;
+  return [0,1].some(function(side){
+    return passiveSources(side, "passiveMoveBlockAll").length > 0;
+  });
+}
+/* 常時（待機）「自分の場の種族がXのカードの火力+N」(ゴブリンキング) */
+function passiveAtkBonus(inst){
+  var p = ownerOf(inst);
+  if(p < 0) return 0;
+  var z = zoneOf(p, inst);
+  if(z !== "待機" && z !== "戦場") return 0;
+  var myCard = cardOf(inst), tribe = myCard.tribe, bonus = 0;
+  if(!darkActive()) G.players[p].bench.forEach(function(x){
+    if(x.faceDown) return;
+    cardOf(x).effects.forEach(function(e){
+      if(e.trig === "常時" && e.pos === "待機" && e.ops)
+        e.ops.forEach(function(op){
+          if(op.t === "passiveTribeAtkUp" && op.tribe === tribe) bonus += op.n;
+          /* 赤い札：自分の場の赤属性のカードすべての火力+1（待機にいる間） */
+          if(op.t === "passiveColorAtkUp" &&
+             colorMatches(p, inst, op.color)) bonus += op.n;
+        });
+    });
+  });
+  /* 焚き火：両者の場の赤カードの火力+1（オブジェクトは増えない） */
+  if(!isObject(myCard) && colorMatches(p, inst, "red"))
+    bonus += campfireCount();
+  return bonus;
+}
+/* 影踏み：常時（戦場）で、相手の戦場のカードの火力-1。
+   このカードが戦場にいて、相手の戦場に影踏み（passiveOppFieldAtkDown）が
+   いる場合の減少量を返す。待機・手札など戦場以外では0。 */
+function oppFieldAtkDown(inst, owner){
+  if(!G || owner < 0 || zoneOf(owner, inst) !== "戦場") return 0;
+  var oppField = G.players[opp(owner)].field, down = 0;
+  if(oppField) activePassiveOps(opp(owner), oppField).forEach(function(op){
+    if(op.t === "passiveOppFieldAtkDown") down += op.n;
+  });
+  return down;
+}
+function effAtk(inst, mirrorSeen){
+  var owner = ownerOf(inst);
+  var down = oppFieldAtkDown(inst, owner);
+  /* オブジェクトの火力は増やすことができない。
+     出陣可能になったものと、鍛冶屋で増えた分だけ例外。
+     影踏みの火力-1は、入れ替え等で戦場に出たオブジェクトにもかかる。 */
+  if(isObject(cardOf(inst)) && !inst.canDeploy)
+    return Math.max(0, inst.atkBonus + inst.tempAtk - down);
+  /* 合わせ鏡：戦場にいる間、火力は相手の戦場のカードと同じ。
+     その上で影踏みの火力-1を受ける（0未満にはならない）。 */
+  if(G && owner >= 0 && !mirrorSeen && zoneOf(owner, inst) === "戦場" &&
+     hasPassiveOp(owner, inst, "passiveMirrorAtk")){
+    var oppField = G.players[opp(owner)].field;
+    if(oppField) return Math.max(0, effAtk(oppField, true) - down);
+  }
+  var atk = cardOf(inst).atk + inst.atkBonus + inst.tempAtk + passiveAtkBonus(inst);
+  if(G && owner >= 0){
+    activePassiveOps(owner, inst).forEach(function(op){
+      if(op.t === "passiveAtkIfTribePresent" &&
+         fieldInsts(owner).some(function(x){
+           return x !== inst && cardOf(x).tribe === op.tribe;
+         })) atk += op.n;
+      if(op.t === "passiveOwnTurnBuff" && G.current === owner) atk += op.n;
+      /* カブトムシ：自分の場の他のインセクト1枚につき火力+1 */
+      if(op.t === "passiveAtkPerOwnFieldTribe")
+        atk += op.n * fieldInsts(owner).filter(function(x){
+          return x !== inst && cardOf(x).tribe === op.tribe;
+        }).length;
+    });
+    atk -= down;
+  }
+  return Math.max(0, atk);
+}
+/* 常時（待機）「自分の場の種族がXのカードが受けるダメージ-N」(ゴブリンメイジ) */
+function damageReduction(p, inst){
+  var z = zoneOf(p, inst);
+  if(z !== "待機" && z !== "戦場") return 0;
+  var tribe = cardOf(inst).tribe;
+  /* ストーンスライム「このカードが受けるダメージを1減らす」（裏向きの間は働かない） */
+  var reduce = (inst.faceDown || (darkActive() && z === "待機"))
+    ? 0 : (cardOf(inst).selfDmgReduce || 0);
+  fieldInsts(p).forEach(function(x){
+    if(x.faceDown) return;
+    activePassiveOps(p, x).forEach(function(op){
+      if(op.t === "passiveTribeDmgReduce" && op.tribe === tribe) reduce += op.n;
+      if(op.t === "passiveBenchDamageReduce" && z === "待機") reduce += op.n;
+      if(op.t === "passiveColorDamageReduce" && colorMatches(p, inst, op.color))
+        reduce += op.n;
+    });
+  });
+  return reduce;
+}
+function opp(p){ return 1 - p; }
+function whoName(p){
+  return p===YOU ? "あなた" : (battleMode==="online" ? "相手" : "CPU");
+}
+function resetInst(inst){
+  inst.hp = cardOf(inst).hp; inst.maxHp = cardOf(inst).hp;
+  inst.campfireHpBonus = 0;
+  inst.atkBonus = 0; inst.tempAtk = 0;
+  inst.cannotSerial = -1; inst.cannotDeploySerial = -1;
+  inst.costBonus = 0; inst.worldTreeBySource = {};
+  inst.defeatedByAttackDamage = false;
+  inst.grantedFirst = false; inst.grantedLast = false;
+  inst.turnHpApplied = false;
+  inst.drugDefeat = false;
+  inst.parasiteSpawn = false;
+  inst.endDestroy = false;
+  inst.damaged = false; inst.zeroHpAlive = false; inst.faceDown = false; inst.canDeploy = false;
+  inst.freeDoubleApplied = false;
+  /* 亡霊騎士の「1回だけ」は対戦中そのカードにつき1回（場所が変わっても残す）。
+     召喚不可・ダメージ無効はターン指定の状態なので、場所が変わっても残す */
+}
+function newInst(card){
+  return {uid:uidSeq++, cardId:card.id, hp:card.hp, maxHp:card.hp, campfireHpBonus:0, atkBonus:0, tempAtk:0,
+          costBonus:0, worldTreeBySource:{}, defeatedByAttackDamage:false,
+          cannotSerial:-1, cannotDeploySerial:-1,
+          cannotSummonSerial:-1, noDamageSerial:-1,
+          grantedFirst:false, grantedLast:false, turnHpApplied:false,
+          damaged:false, zeroHpAlive:false, faceDown:false, canDeploy:false, revivedOnce:false, reviveCount:0, drugDefeat:false, parasiteSpawn:false, endDestroy:false, benchSlot:null,
+          victoryFiredSerial:-1};
+}
+function cardByName(name){
+  return CARDS.find(function(c){ return c.name === name; }) || null;
+}
+function zoneOf(p, inst){
+  var pl = G.players[p];
+  if(pl.field === inst) return "戦場";
+  if(pl.bench.indexOf(inst) >= 0) return "待機";
+  if(pl.hand.indexOf(inst) >= 0) return "手札";
+  if(pl.grave.indexOf(inst) >= 0) return "墓地";
+  return null;
+}
+/* 待機は固定4スロット（0=左端〜3=右端）。置くときは右端の空き
+   スロットから順に埋め、カードが離れても他のカードは詰めない
+   （離れたスロットは空いたままで、次に置くカードは右側の空きに
+   入る）。入れ替え・変化で待機に入るカードも同じく右端の空きへ
+   置く。bench 配列自体はスロット順（左→右）に保つので、効果の
+   処理順や「左端」の判定（影武者の身代わりなど）は見た目の並びと
+   一致する。自分・相手・CPU・オンライン同期すべてこの関数を通し、
+   スロット番号は盤面ハッシュにも含める。 */
+function placeOnBench(pl, inst){
+  if(pl.bench.indexOf(inst) >= 0) return true; /* 既に待機にいる */
+  var slot = -1;
+  for(var s = BENCH_MAX - 1; s >= 0; s--){
+    var taken = pl.bench.some(function(x){ return x.benchSlot === s; });
+    if(!taken){ slot = s; break; }
+  }
+  if(slot < 0) return false;
+  inst.benchSlot = slot;
+  var i = 0;
+  while(i < pl.bench.length && pl.bench[i].benchSlot < slot) i++;
+  pl.bench.splice(i, 0, inst);
+  return true;
+}
+function removeFromZone(p, inst){
+  var pl = G.players[p], z = zoneOf(p, inst);
+  if(z === "戦場") pl.field = null;
+  else if(z === "待機"){
+    pl.bench.splice(pl.bench.indexOf(inst), 1);
+    inst.benchSlot = null; /* スロットは空いたまま（詰めない） */
+  }
+  else if(z === "手札") pl.hand.splice(pl.hand.indexOf(inst), 1);
+  else if(z === "墓地") pl.grave.splice(pl.grave.indexOf(inst), 1);
+  return z;
+}
+
+var toastTimer = null;
+function showEffectToast(text){
+  /* 場のカードを直接選んでいる間は、トーストが候補を覆ってしまうので
+     出さない（何を選ぶかはボタンエリアの案内で示す） */
+  if(activeDirectChoice()) return;
+  var el = $("effect-toast");
+  if(!el) return;
+  el.innerHTML = notationHTML(text);
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function(){ el.classList.remove("show"); }, 2800);
+}
+function hideEffectToast(){
+  var el = $("effect-toast");
+  if(el) el.classList.remove("show");
+  clearTimeout(toastTimer);
+}
+
+/* ================= Attack-target & parameter-change effects =================
+   G.fx.attack = {fromUid, toUid | kind:'life'|'magatama' + player, label, impact}
+   draws an arrow from the attacker to its target (card / ライフ / 勾玉）
+   plus a target ring; badges mark 攻撃側 and 対象 on the cards themselves.
+   Parameter changes are detected by diffing every render against the
+   previous one, so buffs/debuffs/heals/常時 bonuses and ライフ・勾玉の
+   増減 all show a ± float without each effect having to report itself. */
+var paramSnapshot = null;
+var cardPosCache = {};
+var fxClearTimer = null;
+/* 攻撃・ダメージ演出（ハイライト・矢印・対象リング・「対象」バッジ）の
+   後始末。描画のたびにタイマーを張り直し、演出が表示されてから
+   一定時間たったら必ず消して描き直す。全体攻撃・ランダム攻撃のように
+   対象選択を伴わない効果でも、プレイヤーの操作直後（次の描画が
+   いつになるか分からない場面）でも演出が残り続けないようにする。
+   進行側が先に G.fx を差し替えた場合（戦闘・CPUの連続行動など）は
+   その新しい演出を消さないよう、対象のオブジェクトが同じときだけ消す。
+   選択待ちの間も消えるので、候補のハイライトだけが残る。 */
+function scheduleFxClear(){
+  if(!G || !G.fx || !Object.keys(G.fx).length) return;
+  var fx = G.fx, token = gameToken;
+  clearTimeout(fxClearTimer);
+  fxClearTimer = setTimeout(function(){
+    if(!G || token !== gameToken || G.fx !== fx) return;
+    G.fx = {};
+    renderBattle();
+  }, 900);
+}
+var currentParamDeltas = {cards:{}, players:[{}, {}]};
+function setAttackFx(fromUid, target, label, impact){
+  if(!G) return;
+  G.fx.attack = {
+    fromUid: fromUid != null ? fromUid : null,
+    toUid: target && target.uid != null ? target.uid : null,
+    kind: target && target.kind ? target.kind : null,
+    player: target && target.player != null ? target.player : null,
+    label: label || "攻撃！",
+    impact: !!impact
+  };
+  if(fromUid != null) G.fx["attacker-" + fromUid] = true;
+  if(target && target.uid != null) G.fx["target-" + target.uid] = true;
+  if(target && target.kind) G.fx[target.kind + "-target-" + target.player] = true;
+}
+function collectParams(){
+  var snap = {cards:{}, players:[]};
+  G.players.forEach(function(pl, p){
+    snap.players[p] = {life:pl.life, magatama:pl.magatama};
+    pl.hand.concat(pl.bench, pl.field ? [pl.field] : [], pl.grave)
+      .forEach(function(inst){
+        snap.cards[inst.uid] = {atk:effAtk(inst), hp:inst.hp,
+          maxHp:maxHpOf(inst), cost:effCost(cardOf(inst), p, inst)};
+      });
+  });
+  return snap;
+}
+function computeParamDeltas(){
+  var cur = collectParams();
+  var deltas = {cards:{}, players:[{}, {}]};
+  if(paramSnapshot){
+    Object.keys(cur.cards).forEach(function(uid){
+      var prev = paramSnapshot.cards[uid];
+      if(!prev) return; /* 新しく現れたカードは増減として扱わない */
+      var c = cur.cards[uid], d = {};
+      ["atk", "hp", "maxHp", "cost"].forEach(function(k){
+        if(c[k] !== prev[k]) d[k] = c[k] - prev[k];
+      });
+      if(Object.keys(d).length) deltas.cards[uid] = d;
+    });
+    for(var p = 0; p < 2; p++){
+      ["life", "magatama"].forEach(function(k){
+        var diff = cur.players[p][k] - paramSnapshot.players[p][k];
+        if(diff) deltas.players[p][k] = diff;
+      });
+    }
+  }
+  paramSnapshot = cur;
+  return deltas;
+}
+function paramFloatHTML(uid){
+  var d = currentParamDeltas.cards[uid];
+  if(!d) return "";
+  var items = [];
+  [["cost", "魔力"], ["atk", ATK_SVG], ["hp", HP_SVG], ["maxHp", "最大" + HP_SVG]]
+    .forEach(function(pair){
+      var v = d[pair[0]];
+      if(!v) return;
+      /* ダメージは大きな −N 表示があるので体力フロートは重ねない */
+      if(pair[0] === "hp" && G.fx["dmg-" + uid] != null) return;
+      items.push('<span class="param-float ' + (v > 0 ? "up" : "down") + '">' +
+        pair[1] + (v > 0 ? "+" : "−") + Math.abs(v) + '</span>');
+    });
+  return items.length ? '<span class="param-floats">' + items.join("") + '</span>' : "";
+}
+function fxBadgesHTML(inst){
+  var s = "";
+  if(G.fx["attacker-" + inst.uid]) s += '<span class="fx-badge atk">攻撃！</span>';
+  if(G.fx["target-" + inst.uid]) s += '<span class="fx-badge">対象</span>';
+  return s;
+}
+function cardFxCls(inst){
+  var cls = "";
+  if(G.fx["attacker-" + inst.uid]) cls += " attacker";
+  if(G.fx["target-" + inst.uid]) cls += " attack-target";
+  return cls;
+}
+/* 盤面上のカード位置を覚えておき、対象が破壊されて消えても
+   その場所にリングと破壊表示を出せるようにする */
+function drawAttackFx(){
+  var layer = $("attack-fx"), board = $("board");
+  if(!layer || !board) return;
+  var b = board.getBoundingClientRect();
+  board.querySelectorAll(".card[data-uid]").forEach(function(el){
+    var r = el.getBoundingClientRect();
+    cardPosCache[el.getAttribute("data-uid")] = {
+      x:r.left - b.left + r.width / 2, y:r.top - b.top + r.height / 2,
+      w:r.width, h:r.height
+    };
+  });
+  var atk = G && G.fx ? G.fx.attack : null;
+  if(!atk){ layer.innerHTML = ""; return; }
+  var W = board.clientWidth, H = board.clientHeight;
+  if(!W || !H){ layer.innerHTML = ""; return; }
+  var to = null, ghost = false;
+  if(atk.toUid != null){
+    to = cardPosCache[atk.toUid] || null;
+    ghost = !!to && !board.querySelector('.card[data-uid="' + atk.toUid + '"]');
+  } else if(atk.kind){
+    var statEl = board.querySelector(
+      '[data-stat="' + atk.kind + "-" + atk.player + '"]');
+    if(statEl){
+      var sr = statEl.getBoundingClientRect();
+      to = {x:sr.left - b.left + sr.width / 2,
+            y:sr.top - b.top + sr.height / 2, w:sr.width, h:sr.height};
+    }
+  }
+  if(!to){ layer.innerHTML = ""; return; }
+  var from = atk.fromUid != null ? cardPosCache[atk.fromUid] : null;
+  var label = atk.label || "攻撃！";
+  if(ghost && G.fx["dmg-" + atk.toUid] != null)
+    label += " −" + G.fx["dmg-" + atk.toUid] + " 破壊！";
+  var ringR = atk.toUid != null
+    ? Math.max(24, Math.min(46, Math.max(to.w || 60, to.h || 84) / 2 + 4))
+    : 22;
+  var svg = '<svg viewBox="0 0 ' + W + " " + H + '" aria-hidden="true">' +
+    '<defs><marker id="atk-arrow" viewBox="0 0 10 10" refX="8" refY="5"' +
+    ' markerWidth="7" markerHeight="7" orient="auto-start-reverse">' +
+    '<path d="M0 0L10 5L0 10z" fill="var(--red)"/></marker></defs>';
+  var lx, ly;
+  if(from && Math.hypot(from.x - to.x, from.y - to.y) > 8){
+    var dx = to.x - from.x, dy = to.y - from.y;
+    var dist = Math.hypot(dx, dy), ux = dx / dist, uy = dy / dist;
+    var startOff = Math.min(34, dist * 0.26);
+    var endOff = atk.toUid != null ? Math.min(ringR, dist * 0.3) : 20;
+    svg += '<line class="attack-line' + (atk.impact ? " impact" : "") +
+      '" x1="' + (from.x + ux * startOff).toFixed(1) +
+      '" y1="' + (from.y + uy * startOff).toFixed(1) +
+      '" x2="' + (to.x - ux * endOff).toFixed(1) +
+      '" y2="' + (to.y - uy * endOff).toFixed(1) +
+      '" marker-end="url(#atk-arrow)"/>';
+    /* 近距離（戦場同士）ではラベルを離して矢印自体が見えるようにする */
+    var labelOff = dist < 180 ? 44 : 24;
+    lx = (from.x + to.x) / 2 - uy * labelOff;
+    ly = (from.y + to.y) / 2 + ux * labelOff;
+  } else {
+    lx = to.x;
+    ly = to.y - ((to.h || 60) / 2 + 16);
+  }
+  svg += '<circle class="attack-ring" cx="' + to.x.toFixed(1) +
+    '" cy="' + to.y.toFixed(1) + '" r="' + ringR + '"/>';
+  [[0, -1], [0, 1], [-1, 0], [1, 0]].forEach(function(dir){
+    svg += '<line class="attack-tick" x1="' +
+      (to.x + dir[0] * (ringR + 3)).toFixed(1) + '" y1="' +
+      (to.y + dir[1] * (ringR + 3)).toFixed(1) + '" x2="' +
+      (to.x + dir[0] * (ringR + 13)).toFixed(1) + '" y2="' +
+      (to.y + dir[1] * (ringR + 13)).toFixed(1) + '"/>';
+  });
+  if(atk.impact){
+    var pts = [];
+    for(var i = 0; i < 16; i++){
+      var ang = Math.PI * i / 8, rad = i % 2 ? 13 : 30;
+      pts.push((to.x + Math.cos(ang) * rad).toFixed(1) + "," +
+               (to.y + Math.sin(ang) * rad).toFixed(1));
+    }
+    svg += '<polygon class="attack-burst" points="' + pts.join(" ") + '"/>';
+  }
+  svg += "</svg>";
+  lx = Math.max(52, Math.min(W - 52, lx));
+  ly = Math.max(18, Math.min(H - 18, ly));
+  layer.innerHTML = svg + '<div class="attack-label" style="left:' +
+    lx.toFixed(0) + "px;top:" + ly.toFixed(0) + 'px">' +
+    notationHTML(label) + "</div>";
+}
+
+/* opts なし＝シングル（CPU戦）。オンラインでは
+   {mode:"online", seed, decks:[ホストのデッキ, ゲストのデッキ], myIndex}
+   を受け取り、両端末で同じ種・同じデッキから同じ盤面を作る。 */
+function startBattle(opts){
+  opts = opts || {};
+  var onlineBattle = opts.mode === "online";
+  if(!onlineBattle && typeof online !== "undefined" && online)
+    endOnlineSession(false); /* 接続待ちのままシングルを始めたら切る */
+  battleMode = onlineBattle ? "online" : "single";
+  YOU = onlineBattle ? opts.myIndex : 0;
+  CPU = 1 - YOU;
+  clearChoices();
+  gameToken++;
+  var token = gameToken;
+  uidSeq = 1; /* カードの uid も両端末で一致させる */
+  seedBattleRng(onlineBattle ? opts.seed
+    : Math.floor(Math.random() * 4294967296));
+  var decks = onlineBattle ? opts.decks : [deckCounts, cpuCounts()];
+  G = {
+    players:[newPlayer(decks[0]), newPlayer(decks[1])],
+    first: battleRandom() < 0.5 ? 0 : 1,
+    current: null, turnCount:[0,0], turnSerial:0, phase:"setup",
+    placed:false, deployed:false,
+    over:false, winner:null, endTargetMode:false, combatVictory:null,
+    fx:{}, inCombat:false, effectDepth:0,
+    destroyedThisTurn:[], noCombatUntilSerial:-1, noAttackSerial:[-1,-1],
+    darkUntilSerial:-1
+  };
+  paramSnapshot = null;
+  cardPosCache = {};
+  currentParamDeltas = {cards:{}, players:[{}, {}]};
+  G.current = G.first;
+  $("bench-label-cpu").textContent = whoName(CPU) + "の待機";
+  $("field-row").setAttribute("aria-label",
+    "戦場（左：" + whoName(CPU) + "、右：あなた）");
+  $("battle-order").textContent = whoName(G.first) + "が先攻";
+  resetSurrender();
+  hideEffectToast();
+  showScreen("battle");
+  drawCards(G.first, 5);
+  drawCards(opp(G.first), 5);
+  renderBattle();
+  playSe("start");
+  flash(whoName(G.first) + "が先攻！");
+  setTimeout(function(){ if(token===gameToken) startTurn(G.first, token); }, 900);
+}
+function flash(text){
+  $("turn-flash-text").textContent = text;
+  var f = $("turn-flash");
+  f.classList.add("show");
+  setTimeout(function(){ f.classList.remove("show"); }, 850);
+}
+function drawCards(p, n){
+  var pl = G.players[p];
+  for(var i=0;i<n;i++){
+    /* 動く絵画：待機にいる間、引く代わりに手札のランダムな
+       カード1枚のコピーを手札に加える（手札が空なら通常どおり引く） */
+    var painter = darkActive() ? null : pl.bench.filter(function(x){
+      return !x.faceDown && cardOf(x).effects.some(function(e){
+        return e.trig === "常時" && e.pos === "待機" && e.ops &&
+          e.ops.some(function(op){ return op.t === "passiveDrawCopy"; });
+      });
+    })[0];
+    if(painter && pl.hand.length){
+      var copied = pl.hand[Math.floor(battleRandom() * pl.hand.length)];
+      pl.hand.push(newInst(cardOf(copied)));
+      if(p === YOU) playSe("draw");
+      showEffectToast("「" + cardOf(painter).name + "」の効果：ドローする代わりに" +
+        (p === YOU ? "「" + cardOf(copied).name + "」" : "手札のカード") +
+        "のコピーを手札に加えた");
+      continue;
+    }
+    if(pl.deck.length === 0){ deckOut(p); return false; }
+    pl.hand.push(pl.deck.pop());
+    if(p === YOU) playSe("draw");
+  }
+  return true;
+}
+function deckOut(p){
+  gameOver(opp(p), whoName(p) + "の山札が尽きました。");
+}
+function checkLife(p){
+  if(!G.over && G.players[p].life <= 0)
+    gameOver(opp(p), whoName(p) + "のライフが0になりました。");
+}
+function gameOver(winner, reason){
+  if(G.over) return;
+  clearChoices();
+  G.over = true; G.winner = winner; G.phase = "over";
+  playSe(winner === YOU ? "win" : "lose");
+  renderBattle();
+  var win = winner === YOU;
+  showOverlay(
+    '<h2 class="' + (win?"win":"lose") + '">' + (win ? "勝ち！！" : "負け…") + '</h2>' +
+    '<p>' + esc(reason) + '</p>' +
+    (battleMode === "online"
+      ? '<p id="ov-online-note" aria-live="polite"></p>' : '') +
+    '<div class="btn-row">' +
+      '<button class="btn red big" id="ov-rematch">もう一戦</button>' +
+      '<button class="btn big" id="ov-deck">デッキ編集</button>' +
+      '<button class="btn big" id="ov-title">タイトルへ</button>' +
+    '</div>'
+  );
+  $("ov-rematch").addEventListener("click", function(){
+    if(battleMode === "online") requestOnlineRematch();
+    else { hideOverlay(); startBattle(); }
+  });
+  $("ov-deck").addEventListener("click", function(){ leaveBattleTo("deck"); });
+  $("ov-title").addEventListener("click", function(){ leaveBattleTo("title"); });
+  if(battleMode === "online") updateOnlineRematchUI();
+}
+/* 対戦画面から離れる。オンラインでは相手に退出を伝えて接続を切る。 */
+function leaveBattleTo(screen){
+  hideOverlay();
+  hideEffectToast();
+  gameToken++;
+  if(battleMode === "online") endOnlineSession(true);
+  else battleRngActive = false;
+  showScreen(screen);
+}
+var overlayLocked = false;
+function showOverlay(html, locked){
+  overlayLocked = !!locked;
+  $("overlay-box").innerHTML = html;
+  $("overlay").classList.add("show");
+}
+function hideOverlay(){
+  overlayLocked = false;
+  $("overlay").classList.remove("show");
+}
+$("overlay").addEventListener("click", function(e){
+  /* カードの選択中と、切断・同期ずれ等の案内は背景クリックで閉じられない */
+  if(e.target === $("overlay") && G && !G.over && !choiceOpen && !overlayLocked)
+    hideOverlay();
+});
+
+/* ================= Effect execution =================
+   対象の指定がない効果は、自分のカードが対象なら自分のカードから、
+   相手のカードが対象なら相手のカードから選ぶ。単体対象の効果
+   （回復・火力増加・手札からの召喚・手札の破壊、相手の待機を
+   破壊／手札に戻す、相手の手札を破壊／見る等）は
+   「自分の〜カード1枚を選び」「相手の〜カード1枚を選び」と書き、
+   候補の一覧からプレイヤーが選ぶ（see offerChoice）。シングルの
+   CPUが選ぶ番だけ、従来の自動基準（回復：一番傷ついたカード、
+   召喚・火力増加・相手のカードの破壊／手札に戻す：一番強いカード、
+   相手の手札を見る：魔力が一番高いカード、自分の手札の破壊：一番弱い
+   カード）で決める。相手の待機のランダムなカードへのダメージは、
+   待機にいるカードだけからランダムに決まる（空き枠は選ばれない）。 */
+function instValue(inst){ return cardValue(cardOf(inst)) + Math.max(0, inst.hp) * 0.3; }
+/* inst.maxHp は常時効果を含まない素の最大体力。焚き火の緑カード
+   最大体力+1（焚き火1枚につき）は campfireHpBonus に「適用済みの分」
+   として記録し、実効最大体力は素の最大体力＋適用済み分になる。
+   最大体力を増やす効果は、増えた分だけ現在の体力も増やす
+   （例：1/3に+1で2/4）。常時効果が新たに適用されたときも同じで、
+   常時効果が外れて最大体力が減るときは、現在の体力を新しい
+   最大体力までに切り下げる（引くのではない）。切り下げだけでは
+   破壊しない：体力が0になっても（緑のオブジェクト等）、次に
+   ダメージを受けるまでは場に残る。 */
+function baseMaxHpOf(inst){
+  return inst.maxHp != null ? inst.maxHp : cardOf(inst).hp;
+}
+function campfireMaxHpBonusOf(inst){
+  if(!G) return 0;
+  var owner = ownerOf(inst);
+  if(owner < 0) return 0;
+  var z = zoneOf(owner, inst);
+  if(z !== "待機" && z !== "戦場") return 0;
+  return colorMatches(owner, inst, "green") ? campfireCount() : 0;
+}
+function syncCampfireHpInst(inst){
+  var desired = campfireMaxHpBonusOf(inst);
+  var applied = inst.campfireHpBonus || 0;
+  if(desired > applied){
+    inst.hp += desired - applied; /* 増えた分だけ現在の体力も増える */
+    if(inst.hp > 0) inst.zeroHpAlive = false;
+  } else if(desired < applied){
+    var max = baseMaxHpOf(inst) + desired;
+    if(inst.hp > max) inst.hp = max; /* 切り下げのみ。破壊はしない */
+  }
+  inst.campfireHpBonus = desired;
+}
+function syncCampfireHp(){
+  if(!G) return;
+  [0, 1].forEach(function(side){
+    fieldInsts(side).forEach(function(x){ syncCampfireHpInst(x); });
+  });
+}
+function maxHpOf(inst){
+  if(G){
+    var owner = ownerOf(inst);
+    if(owner >= 0){
+      var z = zoneOf(owner, inst);
+      if(z === "待機" || z === "戦場") syncCampfireHpInst(inst);
+    }
+  }
+  return baseMaxHpOf(inst) + (inst.campfireHpBonus || 0);
+}
+function pickHealTarget(list){
+  var damaged = list.filter(function(x){ return x.hp < maxHpOf(x); });
+  if(!damaged.length) return null;
+  return damaged.slice().sort(function(a,b){
+    return ((maxHpOf(b) - b.hp) + supportValueOf(cardOf(b)) * 0.5) -
+      ((maxHpOf(a) - a.hp) + supportValueOf(cardOf(a)) * 0.5) ||
+      instValue(b) - instValue(a);
+  })[0];
+}
+/* ランダムな待機対象は、待機にいるカードだけから選ぶ（空き枠は対象外）。
+   オンラインでも両端末で同じ結果になるよう種つき乱数を使う。 */
+function pickRandomFrom(list){
+  var pool = (list || []).filter(Boolean);
+  if(!pool.length) return null;
+  return pool[Math.floor(battleRandom() * pool.length)];
+}
+function pickStrongest(list){
+  if(!list.length) return null;
+  var scoreOf = function(inst){
+    var v = instValue(inst) + supportValueOf(cardOf(inst)) * 0.7;
+    if(battleMode === "single" && ownerOf(inst) === CPU)
+      v += synergyScore(inst, "summon") * 0.5;
+    return v;
+  };
+  return list.slice().sort(function(a,b){ return scoreOf(b) - scoreOf(a); })[0];
+}
+function healInst(inst, n){
+  /* 回復：現在の体力だけ増え、最大体力を超えない（3/4から2回復で4/4）。
+     最大体力を超えているときは回復しても減らない（5/4のまま） */
+  syncCampfireHp();
+  var max = maxHpOf(inst);
+  if(inst.hp < max){ inst.hp = Math.min(max, inst.hp + n); playSe("heal"); }
+  if(inst.hp > 0) inst.zeroHpAlive = false;
+}
+function hpUpInst(inst, n){
+  /* 体力を増やす：現在の体力だけ増え、最大体力を超えてよい
+     （3/4から2増やすで5/4）。オブジェクトの体力は増やせない */
+  syncCampfireHp();
+  if(isObject(cardOf(inst))) return;
+  inst.hp += n;
+  if(inst.hp > 0) inst.zeroHpAlive = false;
+}
+function maxHpUpInst(inst, n){
+  /* 最大体力を増やす：最大体力と現在の体力が両方増える（3/4から2で5/6）。
+     素の最大体力に足すので、焚き火の常時ボーナスと二重にはならない */
+  syncCampfireHp();
+  if(n > 0){
+    inst.maxHp = baseMaxHpOf(inst) + n;
+    inst.hp += n;
+    if(inst.hp > 0) inst.zeroHpAlive = false;
+  }
+}
+/* 常時（待機）「自分の待機の種族がXのカードはダメージを受けない」 (水槽).
+   Returns the protecting instance, or null. */
+function damageProtector(p, inst){
+  var z = zoneOf(p, inst);
+  if(z !== "待機" && z !== "戦場") return null;
+  /* 結界（次のターンダメージを受けない）・蝶々（待機でダメージを受けない） */
+  if(inst.noDamageSerial === G.turnSerial) return inst;
+  if(hasPassiveOp(p, inst, "passiveSelfNoDamage")) return inst;
+  if(z !== "待機" || darkActive()) return null;
+  var tribe = cardOf(inst).tribe;
+  var found = null;
+  G.players[p].bench.forEach(function(x){
+    if(found || x.faceDown) return;
+    var hit = cardOf(x).effects.some(function(e){
+      return e.trig === "常時" && e.pos === "待機" && e.ops &&
+        e.ops.some(function(op){ return op.t === "passiveNoDmgBenchTribe" && op.tribe === tribe; });
+    });
+    if(hit) found = x;
+  });
+  return found;
+}
+/* 常時（待機）「相手の戦場のカードが自分の場の種族がXのカードを
+   攻撃したとき、攻撃したカードにNダメージ」(浦島太郎)。
+   戦闘・終了フェーズの待機攻撃のどちらでも、攻撃した側が受ける。 */
+function thornsDamage(defSide, defInst, atkSide, atkInst){
+  if(darkActive()) return; /* 暗黒：待機の常時効果は止まる */
+  if(!atkInst || zoneOf(atkSide, atkInst) !== "戦場") return;
+  var tribe = cardOf(defInst).tribe, src = null, n = 0;
+  G.players[defSide].bench.forEach(function(x){
+    if(x.faceDown) return;
+    cardOf(x).effects.forEach(function(e){
+      if(e.trig === "常時" && e.ops) e.ops.forEach(function(op){
+        if(op.t === "passiveThornsTribe" && op.tribe === tribe){ src = x; n += op.n; }
+      });
+    });
+  });
+  if(src && n > 0)
+    damageInst(atkSide, atkInst, n, {destroyer:defSide, sourceUid:src.uid});
+}
+/* A card is defeated at 0 HP, but a card that starts at 0 HP
+   (objects) is not defeated just for being at 0: it is
+   destroyed only once it takes damage — even 0 damage. The
+   `damaged` flag records that a damage event happened.
+   ベルゼブブが墓地インセクト0枚で体力0で出陣した場合も同じ扱い
+   （zeroHpAlive）：即破壊ではなく、被弾（0含む）で破壊される。 */
+function isDefeated(inst){
+  return inst.hp < 0 || (inst.hp === 0 &&
+    (inst.damaged || (cardOf(inst).hp > 0 && !inst.zeroHpAlive)));
+}
+function damageInst(p, inst, n, ctx){
+  ctx = ctx || {};
+  var z = zoneOf(p, inst);
+  if(n < 0 || (z !== "待機" && z !== "戦場")) return 0;
+  syncCampfireHp(); /* ダメージ前に焚き火の最
