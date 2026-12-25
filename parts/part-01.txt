@@ -1,0 +1,685 @@
+ext)}
+  .action-panel:has(#act-choice-cancel){flex-direction:row; align-items:center; gap:10px; text-align:left}
+  .action-panel:has(#act-choice-cancel) .instruction{flex:1; margin:0}
+  #screen-battle #act-choice-cancel{min-height:40px; padding:6px 14px; white-space:nowrap}
+  /* 注意メッセージは盤面の上に重ねて出す。エリア内に差し込むと
+     その分だけ高さが増えて盤面がずれるため。 */
+  .action-panel .instruction.hint-bubble{
+    position:absolute; z-index:45; left:50%; bottom:calc(100% + 8px);
+    transform:translateX(-50%); width:max-content; max-width:calc(100% - 12px);
+    margin:0; padding:7px 12px; text-align:center;
+    background:var(--panel); border:2.5px solid var(--red-solid);
+    box-shadow:4px 4px 0 rgba(0,0,0,.4);
+  }
+  /* 「戦闘開始」と「ターン終了」は同じボタンの表示切り替え。
+     幅を固定して少し広めに取り、どちらの表示でも同じサイズにする */
+  #screen-battle #act-end-prep{
+    width:min(300px,100%); min-height:48px; padding:8px 32px;
+    font-size:1.2rem; letter-spacing:.1em;
+  }
+  /* 終了フェーズの行動選択「ライフを攻撃」「待機を攻撃」も同じサイズに揃える */
+  #screen-battle .action-panel .btn.end-choice{
+    flex:1 1 150px; max-width:230px; min-height:46px;
+    padding:8px 18px; font-size:1.05rem; letter-spacing:.04em;
+  }
+  /* カードの戦闘に勝利したら、ボタンの位置ではなく戦場の勝ったカードに表示する */
+  .card.combat-winner{
+    outline:4px solid var(--highlight); outline-offset:2px;
+    box-shadow:0 0 0 1px rgba(0,0,0,.55), 0 0 0 7px rgba(245,179,1,.4), 3px 4px 0 rgba(0,0,0,.35);
+  }
+  .victory-badge{
+    position:absolute; z-index:8; bottom:-20px; left:50%; pointer-events:none;
+    transform:translateX(-50%) rotate(-3deg);
+    background:var(--yellow); color:#171a21; border:2.5px solid var(--ink);
+    padding:1px 12px; font-weight:900; font-size:.88rem; line-height:1.5;
+    white-space:nowrap; box-shadow:3px 3px 0 rgba(0,0,0,.4);
+    animation:badgePop .25s ease-out;
+  }
+  .turn-flash{
+    position:absolute; inset:0; z-index:30; display:none; align-items:center; justify-content:center;
+    background:rgba(10,12,18,.55); pointer-events:none;
+  }
+  .turn-flash.show{display:flex}
+  .turn-flash div{
+    font-family:"Dela Gothic One",sans-serif; font-size:clamp(1.8rem,8vw,3rem); color:#fff;
+    text-shadow:.06em .06em 0 var(--red); transform:rotate(-3deg); text-align:center; padding:0 12px;
+  }
+  .overlay{
+    position:fixed; inset:0; z-index:50; display:none; align-items:center; justify-content:center;
+    background:rgba(8,10,15,.72); padding:18px;
+  }
+  .overlay.show{display:flex}
+  .overlay .box{
+    background:var(--panel); color:var(--ink); border:3.5px solid var(--ink);
+    box-shadow:8px 8px 0 rgba(0,0,0,.5); max-width:480px; width:100%; padding:26px 22px; text-align:center;
+    max-height:86dvh; overflow-y:auto;
+  }
+  .overlay h2{font-family:"Dela Gothic One",sans-serif; font-size:clamp(2rem,9vw,3rem); margin:0 0 8px; transform:rotate(-2deg)}
+  .overlay h2.win{color:var(--good)} .overlay h2.lose{color:var(--bad)}
+  .overlay p{font-weight:700; color:var(--sub); line-height:1.7}
+  .overlay .btn-row{justify-content:center}
+  /* 墓地一覧はカード名だけを並べる（効果は表示しない） */
+  .grave-list{display:flex; flex-wrap:wrap; gap:6px; justify-content:center; margin:12px 0}
+  .grave-list .grave-name{
+    background:var(--panel2); border:2px solid var(--line);
+    padding:2px 11px; font-weight:900; line-height:1.6;
+  }
+  /* 墓地のカードを選ぶ効果：候補の詳細を表示して選ばせる */
+  .grave-choice-list{display:flex; flex-direction:column; gap:8px; margin:12px 0; text-align:left}
+  .grave-choice{
+    width:100%; text-align:left; color:var(--ink); background:var(--panel2);
+    border:2.5px solid var(--ink); box-shadow:3px 3px 0 rgba(0,0,0,.3);
+    padding:9px 13px; line-height:1.5;
+  }
+  .grave-choice:hover{outline:3px solid var(--highlight); outline-offset:2px}
+  .grave-choice .gc-name{font-weight:900; font-size:1.05rem}
+  .grave-choice .gc-stats{margin-left:9px; font-weight:700; font-size:.88rem; color:var(--sub)}
+  .grave-choice .gc-effect{display:block; margin-top:4px; font-weight:700; font-size:.92rem; line-height:1.55}
+
+  /* ---------- Manual ---------- */
+  .manual{max-width:760px; margin:0 auto}
+  .manual section{background:var(--panel); border:2.5px solid var(--ink); box-shadow:5px 5px 0 rgba(0,0,0,.3); padding:14px 16px; margin-bottom:12px}
+  .manual h3{margin:0 0 8px; font-size:1.2rem}
+  .manual dl{margin:0; display:grid; grid-template-columns:auto 1fr; gap:6px 14px; line-height:1.6}
+  .manual dt{font-weight:900; color:var(--red-text); white-space:nowrap}
+  .manual dd{margin:0; font-weight:600}
+  .manual ol,.manual ul{margin:0; padding-left:1.3em; line-height:1.85; font-weight:600}
+
+  /* ---------- card pool: filters, effect text, toast ---------- */
+  .card .art{flex-direction:column; gap:2px; inset:16% 8% 44%}
+  .card .art .glyph{line-height:1}
+  .card .art .tribe{font-size:.58rem; font-weight:900; letter-spacing:.14em}
+  .card.mini .art{inset:15% 7% 25%}
+  .card.mini .art .tribe{display:none}
+  .card .effect-line{
+    position:absolute; left:5%; right:5%; bottom:23.5%;
+    font-size:.54rem; font-weight:700; line-height:1.3; text-align:left;
+    background:var(--panel2); border:1.5px solid var(--line); border-radius:5px;
+    padding:3px 5px; max-height:3.9em; overflow:hidden; color:var(--ink);
+  }
+  .card.mini .effect-line{display:none}
+  #card-detail{width:222px}
+  #card-detail .detail-effect{
+    margin:6px 0 2px; padding:7px 8px; font-weight:700; font-size:.86rem; line-height:1.55;
+    background:var(--panel2); border:2px solid var(--line);
+  }
+  .filter-bar{
+    display:flex; flex-direction:column; gap:5px;
+    background:var(--panel); border:2.5px solid var(--ink);
+    box-shadow:5px 5px 0 rgba(0,0,0,.35); padding:5px 6px; margin-bottom:5px;
+  }
+  .filter-row{display:flex; flex-wrap:wrap; gap:5px; align-items:center}
+  .filter-row-attr{flex-wrap:nowrap}
+  .filter-label{font-weight:900; font-size:.84rem; white-space:nowrap}
+  /* 「デッキ内のみ」を右端に詰めるための伸縮スペース */
+  .filter-spacer{flex:1 1 auto; min-width:0}
+  /* ソートのプルダウン（同じ項目を選び直すと昇順⇔降順が切り替わる） */
+  .sort-dropdown{position:relative}
+  .sort-btn{
+    font:inherit; font-size:.84rem; font-weight:900; min-height:30px; padding:2px 8px;
+    background:var(--panel2); color:var(--ink); border:2.5px solid var(--ink); border-radius:0;
+    white-space:nowrap; cursor:pointer;
+  }
+  .sort-menu{
+    position:absolute; left:0; top:calc(100% + 3px); z-index:30; min-width:100%;
+    display:flex; flex-direction:column;
+    background:var(--panel); border:2.5px solid var(--ink);
+    box-shadow:4px 4px 0 rgba(0,0,0,.35); padding:3px;
+  }
+  .sort-menu[hidden]{display:none}
+  .sort-option{
+    font:inherit; font-size:.84rem; font-weight:900; text-align:left; white-space:nowrap;
+    background:transparent; color:var(--ink); border:0; padding:5px 9px; cursor:pointer;
+  }
+  .sort-option:hover,.sort-option:focus-visible{background:var(--panel2)}
+  .sort-option[aria-selected="true"]{background:var(--ink); color:var(--bg)}
+  .filter-btn{
+    background:var(--panel2); color:var(--ink); border:2.5px solid var(--ink);
+    padding:2px 8px; font-weight:900; font-size:.84rem; min-height:29px;
+  }
+  .filter-btn.active{background:var(--ink); color:var(--bg)}
+  .filter-btn.f-red.active{background:var(--chip-red); color:#fff}
+  .filter-btn.f-blue.active{background:var(--chip-blue); color:#fff}
+  .filter-btn.f-green.active{background:var(--chip-green); color:#fff}
+  .filter-btn.f-black.active{background:var(--edge-black); color:#fff}
+  /* 属性フィルタと「デッキ内のみ」の間の区切り（縦線） */
+  .filter-sep{
+    flex:0 0 auto; align-self:stretch; width:0;
+    border-left:2.5px solid var(--line); margin:2px 3px;
+  }
+  /* 狭い画面でも属性フィルタ＋区切り＋デッキ内のみが1行に収まるよう詰める */
+  @media(max-width:680px){
+    .filter-bar,.filter-row{gap:4px}
+    .filter-btn{padding:2px 6px; font-size:.8rem}
+    .filter-label{font-size:.8rem}
+  }
+  @media(max-width:380px){
+    .filter-bar,.filter-row{gap:3px}
+    .filter-btn{padding:2px 5px; font-size:.76rem}
+    .filter-label{font-size:.76rem}
+    .filter-sep{margin:2px 2px}
+  }
+  .filter-bar select,.filter-bar input[type="search"]{
+    font:inherit; font-size:.84rem; font-weight:700; min-height:30px; padding:2px 6px;
+    background:var(--panel2); color:var(--ink); border:2.5px solid var(--ink); border-radius:0;
+  }
+  .filter-bar select{flex:0 1 auto; min-width:0}
+  .filter-bar input[type="search"]{flex:1 1 60px; min-width:0}
+  #pool-count{font-weight:900; font-size:.8rem; color:var(--sub); margin-left:auto}
+  .color-chip{
+    display:inline-block; border:2px solid var(--ink); background:var(--panel2);
+    padding:2px 10px; font-weight:900; font-size:.85rem; margin:6px 6px 0 0;
+  }
+  .color-chip.color-red{background:var(--chip-red); color:#fff}
+  .color-chip.color-blue{background:var(--chip-blue); color:#fff}
+  .color-chip.color-green{background:var(--chip-green); color:#fff}
+  .color-chip.color-black{background:var(--edge-black); color:#fff}
+  #effect-toast{
+    position:absolute; z-index:40; top:8px; left:50%; transform:translateX(-50%);
+    max-width:94%; display:none; pointer-events:none;
+    background:var(--ink); color:var(--bg); border:2.5px solid var(--on-ink-accent);
+    box-shadow:4px 4px 0 rgba(0,0,0,.45); padding:8px 14px;
+    font-weight:900; font-size:.88rem; line-height:1.5; text-align:center;
+  }
+  #effect-toast.show{display:block}
+  .card.facedown{
+    background:repeating-linear-gradient(45deg,#3a3350 0 8px,#2c2640 8px 16px);
+    border-color:#17122a; color:#cfc6ea; align-items:center; justify-content:center;
+  }
+  .facedown-label{font-weight:900; font-size:.8rem; letter-spacing:.2em}
+  .state-badge{
+    position:absolute; top:2px; left:2px; z-index:3;
+    background:var(--ink); color:var(--panel); border-radius:6px;
+    font-size:.62rem; font-weight:900; padding:1px 5px; pointer-events:none;
+  }
+  .state-badge.warn{background:var(--red-solid); color:#fff}
+  /* ---------- Online （合言葉＋暗号ファイルでWebRTC直接接続） ---------- */
+  #screen-online{max-width:760px}
+  .online-stack{display:grid; gap:14px}
+  .online-stack .panel h3{margin:0 0 8px; font-size:1.08rem}
+  .online-stack .panel p{margin:0 0 10px; font-weight:600; line-height:1.7; color:var(--sub)}
+  .online-stack .panel p:last-child{margin-bottom:0}
+  .online-deck-row{display:flex; align-items:center; gap:10px; flex-wrap:wrap}
+  .online-deck-row p{flex:1; min-width:min(240px,100%); margin:0; color:var(--ink); font-weight:900}
+  .online-deck-row .warn{color:var(--bad)}
+  .pass-row{display:flex; gap:8px; flex-wrap:wrap}
+  .pass-row input{
+    flex:1 1 220px; min-width:0; min-height:44px; padding:8px 12px;
+    font:inherit; font-weight:900; letter-spacing:.04em;
+    background:var(--panel2); color:var(--ink); border:2.5px solid var(--ink); border-radius:0;
+  }
+  .pass-row input::placeholder{color:var(--sub); font-weight:700}
+  .role-tabs{display:grid; grid-template-columns:1fr 1fr; gap:10px}
+  .role-tab{
+    background:var(--panel); color:var(--ink); border:3px solid var(--ink);
+    box-shadow:4px 4px 0 var(--ink); padding:10px 12px; text-align:left;
+    transition:transform .08s, box-shadow .08s;
+  }
+  .role-tab .t{display:block; font-size:1.05rem; font-weight:900}
+  .role-tab .d{display:block; color:var(--sub); font-size:.82rem; font-weight:700; margin-top:2px; line-height:1.5}
+  .role-tab[aria-selected="true"]{background:var(--ink); color:var(--bg)}
+  .role-tab[aria-selected="true"] .d{color:var(--bg)}
+  .online-steps{margin:0; padding-left:1.4em; font-weight:700; line-height:1.85}
+  .online-step{margin-top:14px}
+  .online-step:first-of-type{margin-top:0}
+  .online-step h4{margin:0 0 6px; font-size:1rem}
+  .online-step h4 .step-no{
+    display:inline-flex; align-items:center; justify-content:center;
+    width:1.55em; height:1.55em; margin-right:7px; border-radius:50%;
+    background:var(--red-solid); color:#fff; border:2px solid var(--ink);
+    font-size:.85em; vertical-align:-.28em;
+  }
+  .online-out{margin-top:10px}
+  .online-out[hidden]{display:none}
+  .online-out textarea,.online-in textarea{min-height:92px; font-size:.78rem; word-break:break-all}
+  .online-out label,.online-in label{font-weight:900; display:block; margin-bottom:6px}
+  .online-in{margin-top:10px}
+  .file-row{display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:8px}
+  .file-row input[type="file"]{
+    flex:1 1 220px; min-width:0; font:inherit; font-weight:700;
+    background:var(--panel2); color:var(--ink); border:2.5px solid var(--ink); padding:7px 10px;
+  }
+  .online-status{
+    border:2.5px solid var(--ink); background:var(--panel2);
+    padding:10px 13px; font-weight:900; line-height:1.65; min-height:3.2em;
+  }
+  .online-status.err{color:var(--bad); border-color:var(--red-solid)}
+  .online-status.ok{color:var(--good); border-color:var(--teal-solid)}
+  @media (prefers-reduced-motion: reduce){
+    *{animation:none !important; transition:none !important}
+  }
+</style>
+</head>
+<body>
+
+<!-- ================= TITLE ================= -->
+<section class="screen active" id="screen-title">
+  <div class="poster">
+    <p class="kicker">TCG 試作版</p>
+    <h1 class="display">マガタマチ</h1>
+  </div>
+  <nav class="menu">
+    <button class="menu-btn primary" id="btn-single">
+      <span class="mag" aria-hidden="true"></span>
+      <span><span class="t display">シングルモード</span><span class="d">CPUと対戦する</span></span>
+    </button>
+    <button class="menu-btn" id="btn-deck">
+      <span class="mag" aria-hidden="true"></span>
+      <span><span class="t display">デッキ作成・編集</span><span class="d">サンプルから選ぶ／30枚組んでコードで保存・呼出</span></span>
+    </button>
+    <button class="menu-btn" id="btn-manual">
+      <span class="mag" aria-hidden="true"></span>
+      <span><span class="t display">遊び方</span><span class="d">用語とターンの流れ</span></span>
+    </button>
+    <button class="menu-btn" id="btn-online">
+      <span class="mag" aria-hidden="true"></span>
+      <span><span class="t display">対戦（オンライン）</span><span class="d">合言葉＋暗号ファイルで友達と直接つないで対戦</span></span>
+    </button>
+  </nav>
+  <p class="deck-status" id="title-deck-status"></p>
+  <div class="sound-row"><button type="button" class="btn sound-toggle" data-sound-toggle aria-pressed="true" aria-label="効果音のオン・オフ">音：ON</button></div>
+</section>
+
+<!-- ================= DECK BUILDER ================= -->
+<section class="screen" id="screen-deck">
+  <div class="topbar">
+    <button class="btn" data-goto="title">← タイトル</button>
+    <h2 class="display">デッキ作成・編集</h2>
+    <span class="spacer"></span>
+    <button class="btn red big" id="btn-deck-battle">このデッキで戦う</button>
+  </div>
+  <div class="panel deck-summary">
+    <div class="deck-summary-main">
+      <div class="total-row">
+        <span class="total-num" id="deck-total">30</span>
+        <span class="total-of">/ 30枚</span>
+        <span class="deck-rule">同名3枚まで（オブジェクトは2枚まで）・2色まで（無色除く）</span>
+      </div>
+      <div class="deck-meta-row">
+        <div id="deck-colors" aria-label="デッキの色内訳"></div>
+        <p class="msg" id="deck-msg" aria-live="polite"></p>
+      </div>
+      <div class="bar" aria-hidden="true"><i id="deck-bar"></i></div>
+      <div class="btn-row deck-actions">
+        <button class="btn yellow" id="btn-deck-recommend" aria-expanded="false" aria-controls="sample-panel">おすすめ構成</button>
+        <button class="btn" id="btn-deck-clear">空にする</button>
+      </div>
+    </div>
+  </div>
+  <div class="filter-bar" aria-label="カード絞り込み">
+    <div class="filter-row filter-row-attr">
+      <span class="filter-label">属性</span>
+      <button type="button" class="filter-btn active" data-color-filter="all" aria-pressed="true">全部</button>
+      <button type="button" class="filter-btn" data-color-filter="colorless" aria-pressed="false">無</button>
+      <button type="button" class="filter-btn f-red" data-color-filter="red" aria-pressed="false">赤</button>
+      <button type="button" class="filter-btn f-blue" data-color-filter="blue" aria-pressed="false">青</button>
+      <button type="button" class="filter-btn f-green" data-color-filter="green" aria-pressed="false">緑</button>
+      <button type="button" class="filter-btn f-black" data-color-filter="black" aria-pressed="false">黒</button>
+      <span class="filter-spacer" aria-hidden="true"></span>
+      <span class="filter-sep" aria-hidden="true"></span>
+      <button type="button" class="filter-btn" id="filter-indeck" aria-pressed="false">デッキ内のみ</button>
+    </div>
+    <div class="filter-row">
+      <select id="filter-tribe" aria-label="種族で絞り込む"></select>
+      <select id="filter-cost" aria-label="魔力で絞り込む"></select>
+      <input type="search" id="filter-search" placeholder="検索" aria-label="検索">
+    </div>
+    <div class="filter-row filter-row-sort">
+      <span class="filter-label" id="sort-label">ソート</span>
+      <div class="sort-dropdown">
+        <button type="button" class="sort-btn" id="sort-btn" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="sort-label sort-btn-text"><span id="sort-btn-text">属性 ↑昇順</span> <span aria-hidden="true">▾</span></button>
+        <div class="sort-menu" id="sort-menu" role="listbox" aria-labelledby="sort-label" hidden>
+          <button type="button" class="sort-option" role="option" aria-selected="false" data-sort-key="name">名前</button>
+          <button type="button" class="sort-option" role="option" aria-selected="false" data-sort-key="cost">魔力</button>
+          <button type="button" class="sort-option" role="option" aria-selected="false" data-sort-key="atk">火力</button>
+          <button type="button" class="sort-option" role="option" aria-selected="false" data-sort-key="hp">体力</button>
+          <button type="button" class="sort-option" role="option" aria-selected="true" data-sort-key="color">属性 ↑昇順</button>
+        </div>
+      </div>
+      <span id="pool-count"></span>
+    </div>
+  </div>
+  <div class="pool" id="card-pool" role="list" tabindex="0" aria-label="カード一覧（この枠の中でスクロールできます）"></div>
+  <div class="code-grid">
+    <div class="panel">
+      <label for="code-export">デッキコード（保存用）</label>
+      <input type="text" class="code-input" id="code-export" readonly autocomplete="off" spellcheck="false">
+      <div class="btn-row">
+        <button class="btn" id="btn-code-copy">コピー</button>
+        <button class="btn" id="btn-code-download">ファイル保存</button>
+      </div>
+    </div>
+    <div class="panel">
+      <label for="code-import">コードから呼び出す</label>
+      <input type="text" class="code-input" id="code-import" placeholder="Ver001-… を貼り付け" autocomplete="off" spellcheck="false">
+      <div class="btn-row code-load-row">
+        <button class="btn red" id="btn-code-load">読み込む</button>
+        <span class="code-load-msg" id="code-load-msg" aria-live="polite"></span>
+      </div>
+      <p class="msg" id="code-msg" aria-live="polite"></p>
+    </div>
+  </div>
+</section>
+
+<!-- ================= BATTLE ================= -->
+<section class="screen" id="screen-battle">
+  <div class="topbar">
+    <button class="btn" id="btn-surrender">投了</button>
+    <div class="phase-banner" id="phase-banner">対戦開始</div>
+    <span id="battle-order"></span>
+    <button type="button" class="btn sound-toggle" data-sound-toggle aria-pressed="true" aria-label="効果音のオン・オフ">音：ON</button>
+  </div>
+  <div class="battle-wrap">
+    <div class="board" id="board">
+      <div class="info-bar" id="info-cpu"></div>
+      <div class="zone">
+        <span class="zone-label" id="bench-label-cpu">CPUの待機</span>
+        <div class="bench-row" id="bench-cpu"></div>
+      </div>
+      <div class="field-row" id="field-row" aria-label="戦場（左：CPU、右：あなた）">
+        <div id="field-cpu"></div>
+        <div class="vs" aria-hidden="true">VS</div>
+        <div id="field-you"></div>
+      </div>
+      <div class="zone">
+        <span class="zone-label">あなたの待機</span>
+        <div class="bench-row" id="bench-you"></div>
+      </div>
+      <div class="info-bar" id="info-you"></div>
+      <div class="zone">
+        <span class="zone-label">手札</span>
+        <div class="hand-row" id="hand-you" tabindex="0" aria-label="手札（枚数が多いときは横にスクロールできます）"></div>
+      </div>
+      <div id="attack-fx" aria-hidden="true"></div>
+      <div id="effect-toast" role="status" aria-live="polite"></div>
+      <div class="turn-flash" id="turn-flash"><div id="turn-flash-text"></div></div>
+    </div>
+    <div class="action-panel" id="action-panel"></div>
+  </div>
+</section>
+
+<!-- ================= ONLINE ================= -->
+<section class="screen" id="screen-online">
+  <div class="topbar">
+    <button class="btn" data-goto="title">← タイトル</button>
+    <h2 class="display">対戦（オンライン）</h2>
+  </div>
+  <div class="online-stack">
+    <div class="panel">
+      <h3>仲介サーバーなしで、直接つなぐ</h3>
+      <p>2人で合言葉を決め、接続に必要な情報を合言葉で暗号化したファイルをやり取りすると、ブラウザ同士が直接つながって対戦が始まる。合言葉はファイルとは別の方法（口頭や普段の連絡など）で相手に伝えてね。</p>
+      <ol class="online-steps">
+        <li>ホストが招待ファイルを作って相手に送る</li>
+        <li>相手（ゲスト）が合言葉を入れて招待を読み込み、返信ファイルを作って送り返す</li>
+        <li>ホストが返信ファイルを読み込むと接続完了。自動で対戦画面へ進む</li>
+      </ol>
+    </div>
+
+    <div class="panel online-deck-row">
+      <p id="online-deck-status"></p>
+      <button class="btn" id="btn-online-deck">デッキを編集</button>
+    </div>
+
+    <div class="panel">
+      <h3><label for="online-pass">合言葉（2人とも同じもの）</label></h3>
+      <div class="pass-row">
+        <input type="password" id="online-pass" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="例：あいことばは ぼよよん">
+        <button type="button" class="btn" id="btn-pass-toggle" aria-pressed="false">表示</button>
+      </div>
+      <p style="margin-top:10px">4文字以上。ファイルはこの合言葉で暗号化されるので、合言葉が違うと開けない。招待ファイル・返信ファイルと一緒に合言葉を送らないこと。</p>
+    </div>
+
+    <div class="role-tabs" role="tablist" aria-label="役割を選ぶ">
+      <button type="button" class="role-tab" id="tab-host" role="tab" aria-selected="true" aria-controls="online-host">
+        <span class="t">招待する（ホスト）</span>
+        <span class="d">招待ファイルを作って相手に送る側</span>
+      </button>
+      <button type="button" class="role-tab" id="tab-guest" role="tab" aria-selected="false" aria-controls="online-guest">
+        <span class="t">招待を受ける（ゲスト）</span>
+        <span class="d">招待ファイルをもらって返信する側</span>
+      </button>
+    </div>
+
+    <div class="panel" id="online-host" role="tabpanel" aria-labelledby="tab-host">
+      <div class="online-step">
+        <h4><span class="step-no">1</span>招待ファイルを作る</h4>
+        <p>合言葉を入れてから押す。できたファイルを相手に送ってね。</p>
+        <div class="btn-row" style="margin-top:0">
+          <button class="btn red big" id="btn-host-create">招待ファイルを作る</button>
+        </div>
+        <div class="online-out" id="host-out" hidden>
+          <label for="host-invite-text">招待ファイルの中身（暗号化済み）</label>
+          <textarea id="host-invite-text" readonly></textarea>
+          <div class="btn-row">
+            <button class="btn yellow" id="btn-host-download">ファイルに保存</button>
+            <button class="btn" id="btn-host-copy">中身をコピー</button>
+          </div>
+        </div>
+      </div>
+      <div class="online-step">
+        <h4><span class="step-no">2</span>返信ファイルを受け取ったら読み込む</h4>
+        <p>相手から返信ファイルが届いたら、ここで読み込む。接続できると自動で対戦が始まる。</p>
+        <div class="online-in">
+          <div class="file-row">
+            <input type="file" id="host-answer-file" accept=".json,.txt,application/json,text/plain" aria-label="返信ファイルを選ぶ">
+          </div>
+          <label for="host-answer-text">または返信ファイルの中身を貼り付け</label>
+          <textarea id="host-answer-text" placeholder="返信ファイルの中身を貼り付け"></textarea>
+        </div>
+        <div class="btn-row">
+          <button class="btn red big" id="btn-host-connect">返信を読み込んで接続</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel" id="online-guest" role="tabpanel" aria-labelledby="tab-guest" hidden>
+      <div class="online-step">
+        <h4><span class="step-no">1</span>招待ファイルを読み込む</h4>
+        <p>ホストから届いた招待ファイルと、2人で決めた合言葉を入れて押す。合言葉が違うと開けない。</p>
+        <div class="online-in">
+          <div class="file-row">
+            <input type="file" id="guest-invite-file" accept=".json,.txt,application/json,text/plain" aria-label="招待ファイルを選ぶ">
+          </div>
+          <label for="guest-invite-text">または招待ファイルの中身を貼り付け</label>
+          <textarea id="guest-invite-text" placeholder="招待ファイルの中身を貼り付け"></textarea>
+        </div>
+        <div class="btn-row">
+          <button class="btn red big" id="btn-guest-accept">招待を読み込んで返信ファイルを作る</button>
+        </div>
+      </div>
+      <div class="online-step">
+        <h4><span class="step-no">2</span>返信ファイルをホストに送る</h4>
+        <p>できた返信ファイルをホストに送り返してね。ホストが読み込むと接続できて、自動で対戦が始まる。それまでこの画面のまま待つこと。</p>
+        <div class="online-out" id="guest-out" hidden>
+          <label for="guest-answer-text">返信ファイルの中身（暗号化済み）</label>
+          <textarea id="guest-answer-text" readonly></textarea>
+          <div class="btn-row">
+            <button class="btn yellow" id="btn-guest-download">ファイルに保存</button>
+            <button class="btn" id="btn-guest-copy">中身をコピー</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <div class="online-status" id="online-status" aria-live="polite">役割を選んで、合言葉を入れてね。</div>
+      <div class="btn-row">
+        <button class="btn" id="btn-online-reset">やり直す（接続を切る）</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h3>つながらないとき</h3>
+      <p>仲介サーバーを使わず直接つなぐ方式のため、回線の組み合わせによっては接続できないことがある。その場合は同じWi-Fiにつないで試すか、招待ファイルを作り直してね。対戦中は画面を閉じたり再読み込みしたりすると切断される。2人とも同じ最新版で開くこと。</p>
+    </div>
+  </div>
+</section>
+
+<!-- ================= MANUAL ================= -->
+<section class="screen" id="screen-manual">
+  <div class="topbar">
+    <button class="btn" data-goto="title">← タイトル</button>
+    <h2 class="display">遊び方</h2>
+  </div>
+  <div class="manual">
+    <section>
+      <h3>勝利条件</h3>
+      <ul>
+        <li>相手のライフを0にする</li>
+        <li>相手がドローできなくなる（山札切れ）</li>
+      </ul>
+    </section>
+    <section>
+      <h3>用語</h3>
+      <dl>
+        <dt>アイコン</dt><dd>勾玉＝<span data-icon="magatama"></span>、ライフ＝<span data-icon="life"></span>、火力＝<span data-icon="atk"></span>、体力＝<span data-icon="hp"></span>。カードの数値の横と効果文では、文字の代わりにこのアイコンで書く（例：「<span data-icon="magatama"></span>+2」「<span data-icon="life"></span>−1」「<span data-icon="atk"></span>+1」「<span data-icon="hp"></span>を2回復」「<span data-icon="hp"></span>−2」）。「最大<span data-icon="hp"></span>」は最大体力のこと。</dd>
+        <dt>ライフ<span data-icon="life"></span></dt><dd>5から開始し、上限はない。効果で増えた分はいくらでも溜まる。0になったら負け。</dd>
+        <dt>山札</dt><dd>30枚。同じカードは3枚まで（オブジェクトだけは同じカード2枚まで）、属性は2色まで（無色は数えない）。</dd>
+        <dt>場所</dt><dd>山札／手札／待機／戦場／墓地／戦闘（バトル中）。「場」は待機と戦場を指す。</dd>
+        <dt>属性</dt><dd>カードの色（無色・赤・青・緑・黒）。</dd>
+        <dt>種族</dt><dd>〈ヒューマン〉／〈アニマル〉／〈オブジェクト〉／〈プラント〉／〈スペル〉／〈アクアティック〉／〈インセクト〉／〈スライム〉／〈ミステリー〉／〈アンデッド〉／〈ドラゴン〉／〈ゴブリン〉／〈エレメンタル〉／〈フェアリー〉／〈ゴーレム〉／〈デミヒューマン〉／〈ヨウカイ〉の17種。効果文では種族名を〈〉で囲って書く。</dd>
+        <dt>スペル</dt><dd>火力0・体力0。召喚（待機に出す）も出陣もできない。手札から詠唱する：そのカードの魔力分の勾玉を払い、詠唱の効果を発動した後、消滅する（墓地には行かない）。待機が満杯でも、戦場にカードがいても詠唱できる。</dd>
+        <dt>オブジェクト</dt><dd>効果で指定されない限り、火力と体力は増やすことができない。初期体力0のものは、被弾（0含む）で破壊される。待機に置いて使うカードで、原則として出陣はできない。召喚コストは他のカードと同じく魔力の半分（切り捨て、最低1個）。デッキには同じオブジェクトを2枚までしか入れられない。</dd>
+        <dt>手札</dt><dd>開始時は先攻・後攻ともに5枚。毎ターン、開始（場所）の効果のあとに1枚ドローする。</dd>
+        <dt>勾玉<span data-icon="magatama"></span></dt><dd>自分のターンのはじめ、開始（場所）の効果のあとに、先攻・後攻ともに3・3・4・4・5・5・6・6…と増えていく数だけもらえる。余った分は次のターンに持ち越せるが、最大12個までしか溜まらない。戦場同士のバトルで自分の戦場カードが破壊されたらも、相手との所持数の差に応じた勾玉をもらえる（戦闘フェーズの項を参照）。</dd>
+        <dt>待機</dt><dd>4枚まで置ける。置くときは右端の空き枠から順に置いていき、カードが待機を離れても他のカードは詰めず、その枠は空いたままになる（次に置くカードは右側の空き枠に入る）。手札から出す（召喚）。召喚には魔力の半分（切り捨て、最低1個）の勾玉がかかる（例：魔力1〜3→1個、4・5→2個、6・7→3個、8→4個）。1ターンに出せる回数に制限はなく、回数でコストは増えない。召喚コスト−Nの効果は最低1個も下げられ、0個まで下がる。</dd>
+        <dt>戦場</dt><dd>1枚まで置ける。待機から勾玉（魔力分）を払って出す（出陣）。オブジェクトは原則として出陣できない。</dd>
+        <dt>墓地</dt><dd>破壊されたカードの行き先。</dd>
+        <dt>魔力</dt><dd>出陣時（スペルは詠唱時）に支払う勾玉の数。召喚時は魔力の半分（切り捨て、最低1個）を支払う。</dd>
+        <dt>火力<span data-icon="atk"></span></dt><dd>攻撃時、相手カードに与えるダメージ。カード左下の炎アイコンの数。</dd>
+        <dt>体力<span data-icon="hp"></span></dt><dd>カード右下の盾アイコンの数。ダメージを受けて0になると破壊される。受けたダメージは次のターンも残る。初期体力0のカード（オブジェクト）は、ダメージを受けるまでは生存し、被弾（0含む）で破壊される。ベルゼブブが自分の墓地の〈インセクト〉0枚で体力0で出陣した場合も同じで、被弾（0含む）で破壊される。</dd>
+        <dt>カード詳細</dt><dd>対戦中、カードを0.6秒長押しすると詳細（効果など）が表示される。短く押すと召喚・出陣などの操作になり、移動できないときは注意メッセージが出る。</dd>
+      </dl>
+    </section>
+    <section>
+      <h3>ターンの流れ</h3>
+      <ol>
+        <li><b>開始効果</b>：ターンのはじめ、ドローと勾玉補充の直前に、開始（場所）の効果を処理する。</li>
+        <li><b>勾玉・ドロー</b>：開始効果のあとに勾玉をもらい（先攻・後攻ともに3・3・4・4・5・5・6・6…と増える。余った分は次のターンに持ち越せるが、最大12個まで）、1枚ドローする。</li>
+        <li><b>待機のカード破壊</b>：カードを出す前なら、勾玉1つを払って自分の待機のカードを破壊できる（破壊する枚数分払う）。</li>
+        <li><b>召喚・出陣</b>：手札→待機（召喚。魔力の半分（切り捨て、最低1個）の勾玉を払う。オブジェクトも同じ。回数制限なし、回数でコストは増えない。ただし待機は4枚まで）と、待機→戦場（出陣。魔力分の勾玉を払う。オブジェクトは出陣できない）を好きな順番で行える。スペルは召喚できず、手札から詠唱する（魔力分の勾玉を払って効果を発動し、その後消滅する。待機が満杯でも戦場にカードがいても詠唱でき、召喚コストはかからない。詠唱したターンは待機の破壊はできない）。</li>
+        <li><b>戦闘フェーズ</b>：両者の戦場にカードがいれば移行する（先攻の1ターン目は戦闘も終了フェーズもなし）。戦場のカード同士が、行動している側から交互に攻撃し合う。どちらかの体力が0になるまで続く。体力が0になったら、破壊される直前に、まず勝利の効果、次に敗北の効果を解決し、そのあと体力が0以下のカードを破壊する（敗北の効果で体力が0より大きくなったカードは破壊されず戦場に残る）。相手の戦場にカードがいない場合は戦闘は発生しないが、自分の戦場にカードがあれば自分の勝利として、自分の戦場のカードの勝利の効果を解決してから終了フェーズへ進む（『水の魔法使い』で相手の戦場を手札に戻し、出せる待機もなくて相手の戦場が空になった場合も含む）。効果で戦闘が発生しない場合も、相手の戦場にカードが残っていれば終了フェーズはなくターンが終わり、相手の戦場が空で自分の戦場にカードがあれば勝利として、勝利の効果を解決してから終了フェーズへ進む。バトルで戦場のカードが破壊された側は、勾玉を「（相手の所持数−自分の所持数）÷2＋1」個もらえる（差が0以下なら1個、小数点以下は切り捨て、所持は最大12個まで。例：自分2個・相手8個なら4個もらえて6個になる）。両方の戦場カードが破壊されたら、両者とももらえる（付与前の所持数で計算する）。破壊されたあと蘇生したり手札に戻ったりしても、破壊された側はもらえる。敗北の効果で生き残った場合、勝利の効果で自分自身を破壊した場合、終了フェーズの攻撃・バトル以外の効果で破壊された場合はもらえない。</li>
+        <li><b>終了フェーズ</b>：自分のターンで、自分の戦場にカードがあり相手の戦場にカードがない場合に、自分の勝利として発生する（戦闘が発生しなかった場合も含む。先攻の1ターン目だけは従来どおり発生しない）。この空戦場の勝利でも、終了フェーズの前に自分の戦場のカードの勝利の効果が発動する。戦闘で相手の戦場のカードを破壊し、自分の戦場のカードが破壊されずに残った場合も発生し、相手のカードが破壊されたあと蘇生して戦場に戻っても発生する。自分の『骸骨兵』などが敗北して蘇生しても、相手の戦場にカードが残っていれば発生しない。相打ちで自分の戦場も空になる場合、勝利の効果による自壊で自分の戦場が空になる場合、敗北の効果で相手が生き残って戦場に残る場合も発生しない（敗北の効果で相手が手札に戻る・消滅して相手の戦場が空になれば発生する）。「<span data-icon="life"></span>を攻撃」（相手は<span data-icon="life"></span>−1）か「待機を攻撃」（<span data-icon="magatama"></span>0で、相手の待機のカード1枚に自分の戦場のカードの<span data-icon="atk"></span>分のダメージ）のどちらかを選ぶ。相手の待機にカードがいないときは「待機を攻撃」は選べない。体力が0になった待機のカードは破壊される（はじめから体力0のカードは、火力0のカードからの被弾（0含む）でも破壊される）。その後、終了フェーズの行動が終わったあとに終了（場所）の効果を処理してターン終了。</li>
+      </ol>
+    </section>
+    <section>
+      <h3>カードの効果</h3>
+      <p style="font-weight:600;line-height:1.8;margin:0 0 10px">効果は「条件（場所）：内容。」の形で書かれている。内容は「[人物]は[人物]の[場所]の[種類][対象]を／に[行動]。」の形で、省略できる箇所は省略して書く。勾玉・ライフ・火力・体力はアイコン（<span data-icon="magatama"></span>・<span data-icon="life"></span>・<span data-icon="atk"></span>・<span data-icon="hp"></span>）で書き、「このカード」はそのカード、「自身」はその人物、「全カード」はその範囲のカードすべてを指す。</p>
+      <dl>
+        <dt>人物</dt><dd>指定がなければ自分（カードの持ち主）。「自分」はカードの持ち主、「相手」は自分以外、「両者」は両方を指す。自分の手札・山札・墓地・待機・戦場・勾玉・ライフは「自分の」と書き、相手のものは「相手の」と書く（例：「自分の手札の〈ヒューマン〉1枚を選び、自分の待機に召喚する」は自分の手札から選んで自分の待機に召喚する。「相手は自身の手札のカード1枚を選び、破壊する」は相手が自身の手札から選ぶ）。</dd>
+        <dt>場所</dt><dd>指定がなければ場（待機と戦場）。指定があればその場所（山札／手札／待機／戦場／墓地）を指す。例：「自分の場の〈ゴブリン〉すべての火力+1」「相手の場のカードすべてを相手の手札に戻す」のように、全体を指すときは「場のカードすべて」「場の〈種族〉すべて」と書く。</dd>
+        <dt>種類</dt><dd>指定がなければ全てのカード。〈種族名〉と書かれたらその種族のカード（例：「自分の場の〈ゴブリン〉すべて」「自分の手札の〈ヒューマン〉1枚」）、「赤カード」「青カード」などはその属性のカードを指す。「○○以外」「体力N以下」「魔力N以下」「名前に『○○』を含む」なども種類の指定。『○○』はカード名、〈○○〉は種族名を指す。</dd>
+        <dt>対象</dt><dd>「N枚」はN枚選ぶ（その場所にN枚未満しかなければ、ある枚数分だけ選ぶ）。「ランダムなN枚」は選ばずにランダムに決まる。枚数の指定がなければ、その範囲のカードすべてを指す（例：「自分の場のカードすべての体力+2」「自分の場の〈ゴブリン〉の火力+1」はどちらも範囲内すべて。戦場のカードは1枚までしか置けないので、「自分の戦場のカード」「相手の戦場のカード」はその1枚を指す）。</dd>
+        <dt>行動</dt><dd>効果によって召喚・出陣・移動・蘇生する場合は、その行動のコストを支払わない（効果文に「<span data-icon="magatama"></span>0で」とは書かない）。手札から通常どおり召喚・出陣するときはコストがかかる。『蛇』の「召喚コスト0で召喚したら」は、支払った召喚コストが0だった場合の条件。</dd>
+      </dl>
+      <p style="font-weight:600;line-height:1.8;margin:10px 0">条件を満たすと自動で発動し、画面上部に表示される。1枚のカードに複数の効果があることもある。対象の決まり方は効果文に書かれている：「〜1枚を選び」とある対象は、選ぶ側のプレイヤーが選ぶ（「相手は〜選び」とある場合は相手が選ぶ）。場（待機・戦場）のカードは、光っているカードを直接タップして選ぶ。手札・山札・墓地のカードは候補の一覧から選ぶ。「ランダムな〜1枚」はランダムに決まる（待機の空き枠は選ばれないので、待機にカードがいれば必ず当たる）。単体の対象は「カード1枚を選び」「相手の待機のカード1枚を選び」「相手の手札のカード1枚を選び」のように書かれ、種族・魔力などの条件が書かれている場合は、その条件に合うカードだけが光る／候補になる。「魔力が最も低いものから1枚を選び」のように、基準で絞った候補から選ぶ効果もある。相手の手札を破壊する効果では候補の詳細を見て選べるが、相手の手札を見る効果では候補は裏向きで表示され、選んだカードだけ中身が分かる。</p>
+      <dl>
+        <dt>開始（場所）</dt><dd>自分のターンのはじめ、ドローと勾玉補充の直前に、その場所にいれば発動する。</dd>
+        <dt>終了（場所）</dt><dd>自分のターンのおわり、終了フェーズの行動が終わったあとに、その場所にいれば発動する。</dd>
+        <dt>移動（場所）</dt><dd>カードがその場所に移動したら発動する（同じ場所への移動も含む）。移動（場）は待機→戦場の移動では発動しない。</dd>
+        <dt>召喚</dt><dd>手札・山札・墓地から待機に移動したら発動する。</dd>
+        <dt>出陣</dt><dd>待機・手札から戦場に移動したら発動する。</dd>
+        <dt>詠唱</dt><dd>スペルを手札から詠唱したら発動する。効果の後、そのスペルは消滅する。</dd>
+        <dt>蘇生</dt><dd>墓地から場（待機・戦場）に移動したら発動する。</dd>
+        <dt>攻撃（場所）</dt><dd>その場所で攻撃したら発動する。戦場同士のバトルでも、終了フェーズにライフや相手の待機を攻撃したときも発動する。</dd>
+        <dt>被弾（場所）</dt><dd>その場所でダメージを受けたら発動する（攻撃でも効果のダメージでも）。場所の指定がなければ場（待機と戦場）が対象になる。被弾（戦場）は戦場でダメージを受けたときだけ発動する（例：『グール』。待機で受けても発動しない）。</dd>
+        <dt>勝利</dt><dd>戦闘でダメージを与えて相手の体力を0にした時、相手が破壊される直前に発動する。敗北の効果より先に解決する。自分のターンで、自分の戦場にカードがあり相手の戦場にカードがないため勝利する場合も、終了フェーズの前に発動する。勝利の効果で自分の戦場が空になった場合は、終了フェーズは発生しない。</dd>
+        <dt>敗北</dt><dd>戦闘でダメージを受けて体力が0になった時、破壊される直前に発動する。勝利の効果のあとに解決する。敗北の効果で体力が0より大きくなれば、破壊されず戦場に残る。</dd>
+        <dt>破壊（場所）</dt><dd>その場所でカードが破壊されたら発動する。</dd>
+        <dt>常時（場所）</dt><dd>その場所にいる間、ずっと働く。相手のターン中も働く。常時効果による数値の変更（火力・最大体力・コスト・受ける／与えるダメージなど）は、そのカードが指定の場所にいる間だけ有効で、場を離れたら戻る（例：『ゴブリンキング』『墓石』は待機にいる間、『影踏み』は戦場にいる間、『焚き火』は待機にいる間）。『世界樹』の魔力-1は開始ごとに累積するが、世界樹が場にいる間だけ有効で、場を離れたら戻る。「〜が破壊されたら火力+1」のように出来事で増えた分は、増えたカードが場を離れるまで残る。</dd>
+        <dt>このターン／次のターン</dt><dd>「このターン」は今の自分のターン、「このターン中」はその自分のターンが終わるまでを指す。「次のターン」は自分のターンが終わって相手のターンになった時から、その相手のターンが終わるまでを指す。相手のターン中に発動した場合は、その後の自分のターンを挟んで次に来る相手のターンが「次のターン」になる（例：『コカトリス』『イエティ』に攻撃したカードは、次の相手のターンに攻撃できない）。「次の相手のターン」も同じ相手のターンを指す。</dd>
+        <dt>肩代わり</dt><dd>『ドライアド』は、自分の場の『ドライアド』以外の〈プラント〉が受けるダメージすべてを代わりに受ける（攻撃・効果・全体・ランダムなダメージを含む。元のカードの被弾効果は発動する。『ドライアド』自身へのダメージはそのまま受けるので、全体ダメージでは他の〈プラント〉の分も合わせて受ける）。『盾』『影武者』の肩代わりは、攻撃対象に選ばれて受けるダメージだけに働く（戦場同士のバトルと、終了フェーズの待機攻撃）。全体ダメージ・ランダムなダメージ・効果のダメージや、効果による破壊は肩代わりしない。肩代わりされても、攻撃対象の被弾効果は発動する。</dd>
+        <dt>（任意）</dt><dd>「〜する（任意）。その後〜」ではなく「〜する（任意）。戻した場合、〜」のように書かれた効果は、任意の効果を発生させた場合だけ後半も発生する。選ばなかった場合は後半も発生しない（例：『サファイア』は戻した場合だけ召喚する）。</dd>
+        <dt>勾玉を奪う</dt><dd>「相手の勾玉1つを奪う」は、相手の勾玉-1が成功した分だけ自分の勾玉+1になる。相手の勾玉が0なら自分の勾玉も増えない（自分の勾玉の上限は12個）。</dd>
+      </dl>
+      <dl style="margin-top:10px">
+        <dt><span data-icon="hp"></span>をN回復</dt><dd>現在の体力をN回復する。ただし最大体力を超えない（例：3/4から2回復で4/4）。最大体力を超えているときは、回復しても減らない（例：5/4のまま）。「<span data-icon="hp"></span>を全回復」は最大体力まで回復する。</dd>
+        <dt><span data-icon="hp"></span>+N</dt><dd>現在の体力をN増やす。数値は最大体力以上になってもよいが、最大体力自体は増えない（例：3/4に+2で5/4）。超えた分はダメージで減り、回復では戻らない。増える量が固定でないときは「+[枚数]」「×2」などと書かれる。</dd>
+        <dt>最大<span data-icon="hp"></span>+N</dt><dd>最大体力をN増やし、今の体力もN回復する（例：3/4に+2で5/6）。「+[枚数]」のこともある。『焚き火』の緑カードへの常時効果もこれで、常時効果が外れて最大体力が減るときは、現在の体力を新しい最大体力までに切り下げる（それだけでは破壊されず、体力が0になっても、次にダメージを受けるまでは場に残る）。</dd>
+        <dt>Nダメージ</dt><dd>「○○にNダメージ」は対象にNの効果ダメージを与える。被弾が発動する（ダメージを減らす・受けない効果も働く）。「ランダムなカード1枚に1ダメージを3回行う（毎回ランダムに選び直す）」は、対象を毎回ランダムに選び直して1ダメージを3回行い、ダメージのたびに被弾が発動する（例：『落雷』『ガンマン』『雷の妖精』）。対象がいなくなったら残りは行わない。『ダイナマイト』『焚き火』『時限爆弾』のこのカードへの1ダメージや『光の妖精』の2ダメージも同じ。「最大<span data-icon="hp"></span>−N」はダメージではなく、最大体力をN減らし、今の体力がそれを超えていたら最大体力までに切り下げる。</dd>
+        <dt>ドロー</dt><dd>山札からカードを引いて手札に加えること。「N枚ドローする」と書く。</dd>
+        <dt>破壊</dt><dd>「破壊する」は墓地に行き、破壊（場所）の効果が発動する。場・手札のカードを墓地に置く効果は、すべて「破壊する」と書く。</dd>
+        <dt>消滅</dt><dd>破壊の効果は発動しない。墓地にも行かない。</dd>
+        <dt>移動（効果内）</dt><dd>指定した場所に移動する。効果による召喚・出陣・移動・蘇生はコストを支払わない。手札や墓地に移動した場合は魔力・火力・体力が初期状態に戻る。山札に移動した場合はすべてが初期状態に戻る。墓地から手札への移動は「自分の墓地のカード1枚を選び、自分の手札に移動する」と書く（「戻す」「加える」とは書かない）。</dd>
+        <dt>半減</dt><dd>小数以下は切り上げる。</dd>
+        <dt>[ ]</dt><dd>そのときの数値を表す（例：「魔力-[自分の手札の枚数]」は手札の枚数だけ魔力が下がる。「自分の勾玉+[自分の待機の〈プラント〉の枚数]」は自分の待機の〈プラント〉の枚数だけ勾玉が増える）。</dd>
+        <dt>先攻</dt><dd>バトル時に必ず先に攻撃する（相手も先攻なら、攻撃している側が先）。効果欄に「先攻。」と書かれたカードや、『ルビー』の効果で先攻を付与されたカードが対象。</dd>
+        <dt>後攻</dt><dd>バトル時に必ず後に攻撃する（相手も後攻なら、攻撃している側が先）。効果欄に「後攻。」と書かれたカードが対象。</dd>
+      </dl>
+      <ul style="margin-top:10px">
+        <li>『寄生虫』の「自分の戦場のカード全てに『破壊（待機）：破壊されたあと、その場所に『寄生虫』を置く。』の効果を追加する」は、自分の場のカードすべて（待機と戦場、『寄生虫』自身を含む）にその効果を追加する。追加された効果は場を離れるまで残り、待機で破壊されたら、その枠が空いていればそこに新しい『寄生虫』を置く（召喚ではないので召喚の効果は発動せず、置いた『寄生虫』自体にはこの追加効果は付かない。複数回追加されても1回分だけ働く）。戦場で破壊された場合は発動しない。</li>
+        <li>『スライム』の合体先は、自分の場（自分の待機と戦場）のこのカード以外の〈スライム〉だけ。合体先がなければ消滅せず、そのまま自分の待機に残る。</li>
+        <li>『スケルトン』の「蘇生：<span data-icon="atk"></span>+[このカードの蘇生回数（0回）]」は、墓地から場（待機・戦場）に出るたび蘇生回数が1増え、その回数分だけ火力が上がる（1回目+1、2回目+2…）。『埋葬人』など他の効果で蘇生した場合も数える。『ゾンビ』の「蘇生：最大<span data-icon="hp"></span>+2」も、墓地から場に出るたび発動する。</li>
+        <li>『ミイラ』は、相手の戦場のカードの攻撃（戦場同士のバトルと終了フェーズの待機攻撃）で破壊された時だけ、相手の戦場のカードを初期状態の『ミイラ』に変化させる。効果のダメージや効果による破壊では発動しない。相打ちで相手も体力が0以下になっていた場合は、変化した『ミイラ』として戦場に残る。</li>
+        <li>『骸骨兵』は戦場で破壊された時、自分の墓地に『スケルトン』が3枚以上あれば、墓地の古い順に3枚を消滅させて戦場に蘇生し、その後体力・火力+2する。戦場が埋まっている場合は消滅も蘇生もしない。</li>
+        <li>「<span data-icon="atk"></span>+N」はそのカードが場を離れるまで続く。「このターン中、〜<span data-icon="atk"></span>+N」は自分のターン終了で消える。オブジェクトの火力・体力は増やすことができない。</li>
+        <li>「自分の山札の上から〜枚を見る」「相手の手札の〜カードを見る」は、見えたカード名が画面に表示される（順番の入れ替えはできない）。相手の手札を見る効果で選ぶ候補は裏向きで表示され、選ぶ前に中身は分からない。</li>
+        <li>「効果で選ばれない」カードは、単体対象の効果やランダムな単体対象には選ばれないが、全体効果は受ける。「効果で移動しない」カードは、手札・山札・待機・戦場への効果移動を受けない（破壊・消滅は防がない）。</li>
+        <li>先攻・後攻は、効果で付与された場合も同じように働く。両方に同じものが付いている場合は、行動している側が先に攻撃する。</li>
+        <li>カードの効果で移動する際、その場所にカードが置けない場合（待機が満杯など）は、移動するカードが破壊される。</li>
+      </ul>
+    </section>
+    <section>
+      <h3>オンライン対戦</h3>
+      <ul>
+        <li>タイトルの「対戦（オンライン）」から、合言葉と暗号ファイルで友達と直接つないで対戦できる。仲介サーバーは使わない。</li>
+        <li>2人で合言葉を決める（ファイルとは別の方法で伝える）。ホストが招待ファイルを作って送り、ゲストが合言葉を入れて読み込んで返信ファイルを作り、ホストが返信を読み込むと接続完了。自動で対戦が始まる。</li>
+        <li>ファイルの中身は合言葉で暗号化されているので、合言葉が違うと開けない。</li>
+        <li>デッキは各自の現在のデッキ（30枚・2色以内）を使う。先攻・後攻はランダム。もう一戦は、2人とも「もう一戦」を押すと同じデッキで再戦できる。</li>
+        <li>回線の組み合わせによっては直接つながれないことがある。その場合は同じWi-Fiで試すか、招待ファイルを作り直す。対戦中に画面を閉じると切断される。</li>
+      </ul>
+    </section>
+    <section>
+      <h3>デッキコード</h3>
+      <ul>
+        <li>デッキ作成画面の「おすすめ構成」を押すと、シナジーの核で組んだサンプルデッキ（無色1種・赤青各4種・緑3種・黒5種・属性混合7種、計24種）が属性ごとに分かれて選べる。CPUのデッキもこのサンプルからランダムに選ばれる。「このデッキを使う」で読み込んで、そのまま戦ったり編集したりできる。</li>
+        <li>デッキ作成画面で、組んだデッキが自動でコードになる。コピーするかファイルに保存して保管する。</li>
+        <li>コードを貼り付けて「読み込む」と、そのデッキを呼び出せる。友達にコードを渡せば同じデッキを共有できる。コードは属性ごとに255種分の枠で作られている。既存カードは属性が変わっても旧枠を保持し、新規カードは各属性の末尾に追加されるので、現行カードだけの旧コードはそのまま使える。削除されたカードの枠は欠番になり、その枠を含むコードはエラーになる（旧形式のコードも、現行カードだけなら読み込める）。</li>
+      </ul>
+    </section>
+  </div>
+</section>
+
+<div id="card-detail" aria-hidden="true"></div>
+
+<!-- ================= SAMPLE DECK POPUP =================
+     「おすすめ構成」で開くポップアップ。背景クリック・Esc・閉じる
+     ボタンで閉じ、デッキを選ぶと読み込んで閉じる。 -->
+<div class="sample-modal" id="sample-modal" hidden>
+  <div class="panel sample-panel" id="sample-panel" role="dialog" aria-modal="true" aria-labelledby="sample-title">
+    <div class="sample-head">
+      <h3 id="sample-title">サンプルデッキを選ぶ</h3>
+      <p>無色1種・赤青各4種・緑3種・黒5種・属性混合7種、計24種。選ぶと現在のデッキに読み込む。</p>
+      <button type="button" class="btn" id="btn-sample-close">閉じる</button>
+    </div>
+    <div class="sample-scroll" id="sample-scroll">
+      <div class="sample-grid" id="sample-decks"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= OVERLAY ================= -->
+<div class="overlay" id="overlay" role="dialog" aria-modal="true">
+  <div class="box" id="overlay-box"></div>
+</div>
+
+<script>
+"use strict";
+/* ================= Card pool: 359 cards =================
+   The user's Excel list (v6; v4 299 + new 25 appended per color): name / color（属性）/ tribe（種族）/
+   cost（魔力）/ atk（火力）/ hp（体力）/ effect. Effect wording is
+   unified as 条件（場所）：[人物]は[人物]の[場所]の[種類][対象]を/に[行動]。
+   with omittable parts omitted: no person = 自分 (the owner), 相手 =
+   the other player, 両者 = both; no place = 場 (待機+戦場), and an
+   unmarked 手札/山札/墓地/待機/戦場 is the owner's; no kind = all
+   cards, a bare tribe name = that tribe, 赤カード/青カード/緑カード/黒カード/無色カード = that color,
+   『カード名』 = a card name; N枚 = choose N (fewer if fewer exist),
+   ランダムなN枚 = random, no target count = all in scope. Summoning,
+   deploying, moving or reviving by an effect costs nothing, so the
+   text never says 勾玉0で (蛇's 召喚コスト0で召喚したら is a condition
+   on the cost actually paid). parseEffect below parses exactly that
+   wording — keep the two in sync when editing either.
+   Deck codes are generated as Ver001 (reset from Ver006; Ver002–Ver006 and SHIRANEE5 codes still load) and reserve 255 slots per color.
+   Object （オブジェクト） mana values are doubled (e.g. サファイア 魔力4); summoning
+   still costs half the mana (rounded down, min 1), so summoning an object
+   effectively cost
