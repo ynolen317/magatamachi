@@ -1,0 +1,817 @@
+2a2.9 2.9 0 0 1-2.9-2.9c0-1.7 1.2-2.5 2-3.7.4-.5.7-1 .9-1.7.2.7.5 1.2.9 1.7.8 1.2 2 2 2 3.7a2.9 2.9 0 0 1-2.9 2.9z" fill="#ffc21a"/></svg>';
+var HP_SVG = '<svg class="stat-icon hp-icon" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path class="hp-body" d="M12 2.4l7.2 2.6v6.1c0 4.9-3.1 8.6-7.2 10.7C7.9 19.7 4.8 16 4.8 11.1V5z" fill="#22a35a" stroke="var(--ink)" stroke-width="1.7" stroke-linejoin="round"/><path d="M12 7.2v7.6M8.2 11h7.6" fill="none" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round"/></svg>';
+var ICON_SVG = {magatama:MAGATAMA_SVG, life:LIFE_SVG, atk:ATK_SVG, hp:HP_SVG};
+/* 静的HTML中の <span data-icon="life"></span> などにアイコンを入れる */
+document.querySelectorAll("[data-icon]").forEach(function(el){
+  var svg = ICON_SVG[el.getAttribute("data-icon")];
+  if(svg) el.innerHTML = svg;
+});
+
+/* ================= 効果文の表示（統一表記＋アイコン） =================
+   効果文（CARD_DATA の effect）は内部テキストの時点で統一形式
+   （[人物]は[人物]の[場所]の[種類][対象]を/に[行動]。省略できる
+   箇所は省略：人物の指定なし＝自分、場所の指定なし＝場、種類の
+   指定なし＝全てのカード、〈種族名〉＝その種族、対象の指定なし＝
+   その範囲すべて、効果による召喚・出陣・移動はコストなし）に
+   揃えてある。表示のときは勾玉・ライフ・火力・体力の文字を
+   アイコンに置き換え、マイナスは「−」にし、「カードすべて」→
+   「全カード」と圧縮するだけ。「このカード」はそのカードを
+   指す表記としてそのまま表示し、人物を指す「自身」（相手は
+   自身の手札…）と区別する。
+   圧縮の約束は遊び方に明記してある。対象・数値・意味は変えない。
+   体力の増減は「体力をN回復」「体力+N」「最大体力+N」
+   「最大体力-N」に、ダメージは「○○にNダメージ」に統一して
+   あり、後ろの括弧説明はない（意味の違いは遊び方に明記。
+   Nダメージはすべて効果ダメージで被弾が発動する）。自分の
+   手札・山札・墓地・待機・戦場・勾玉・ライフは「自分の」と
+   明記してある。 */
+var ICON_MARK = {magatama:"\u0001", life:"\u0002", atk:"\u0003", hp:"\u0004"};
+function compactEffectText(text){
+  var M = ICON_MARK.magatama, L = ICON_MARK.life,
+      A = ICON_MARK.atk, H = ICON_MARK.hp;
+  var s = String(text);
+  s = s.replace(/（火力と体力は初期状態）/g, "（" + A + "・" + H + "は初期状態）");
+  /* 「火力をNにする」だけは「火力をNに」の形に圧縮する。
+     増減は内部テキストの時点で「勾玉+N」「ライフ-N」「火力+N」
+     「体力-N」「ダメージ-N」「魔力-N」「召喚コスト-N」などの
+     ±表記に統一してあるので、ここでは文字をアイコンにし、
+     マイナスを「−」に揃えるだけ（最大体力→最大＋体力アイコン） */
+  s = s.replace(/火力を(\d+)にする/g, A + "を$1に");
+  s = s.replace(/最大体力/g, "最大" + H)
+       .replace(/火力/g, A).replace(/体力/g, H)
+       .replace(/ライフ/g, L).replace(/勾玉/g, M);
+  s = s.replace(new RegExp("([" + M + L + A + H + "])-", "g"), "$1−")
+       .replace(/ダメージ-/g, "ダメージ−")
+       .replace(/魔力-/g, "魔力−")
+       .replace(/召喚コスト-/g, "召喚コスト−")
+       .replace(/出陣コスト-/g, "出陣コスト−");
+  /* 言い回しの圧縮（意味は変えない） */
+  s = s.replace(/カードすべて/g, "全カード")
+       .replace(/シャッフルする/g, "シャッフル")
+       .replace(/付与する。/g, "付与。")
+       .replace(/ダメージを、代わりに/g, "ダメージを代わりに")
+       .replace(/このターンと次のターンは戦闘が発生しない/g, "このターンと次のターンは戦闘なし")
+       .replace(new RegExp(A + "と" + H + "を", "g"), A + "・" + H + "を")
+       .replace(new RegExp("最大" + H + "未満", "g"), "最大未満")
+       .replace(/そのカードのコピー/g, "そのコピー")
+       .replace(/そのカードの/g, "その");
+  /* 文末の動詞を落として体言止めに揃える */
+  s = s.replace(/を破壊する。/g, "を破壊。")
+       .replace(/、破壊する。/g, "、破壊。")
+       .replace(/は消滅する。/g, "は消滅。")
+       .replace(/に召喚する。/g, "に召喚。")
+       .replace(/に蘇生する（/g, "に蘇生（")
+       .replace(/に蘇生する。/g, "に蘇生。")
+       .replace(/に出陣する。/g, "に出陣。")
+       .replace(/を攻撃する。/g, "を攻撃。")
+       .replace(/に変化する。/g, "に変化。")
+       .replace(/、、/g, "、");
+  return s;
+}
+function iconMarksToHTML(escaped){
+  return escaped
+    .replace(/\u0001/g, MAGATAMA_SVG)
+    .replace(/\u0002/g, LIFE_SVG)
+    .replace(/\u0003/g, ATK_SVG)
+    .replace(/\u0004/g, HP_SVG);
+}
+/* カード効果文の表示HTML（統一表記＋アイコン） */
+function effectHTML(text){ return iconMarksToHTML(esc(compactEffectText(text))); }
+/* 検索用：圧縮表記のまま、アイコンだけ文字に戻した平文 */
+function effectPlainText(text){
+  return compactEffectText(text)
+    .replace(/\u0001/g, "勾玉").replace(/\u0002/g, "ライフ")
+    .replace(/\u0003/g, "火力").replace(/\u0004/g, "体力");
+}
+/* 効果文以外の表示文（トースト・選択の説明・サンプル説明など）でも、
+   勾玉・ライフ・火力・体力の文字をアイコンに置き換える */
+function notationHTML(text){
+  return iconMarksToHTML(esc(text))
+    .replace(/最大体力/g, "最大" + HP_SVG)
+    .replace(/火力/g, ATK_SVG)
+    .replace(/体力/g, HP_SVG)
+    .replace(/ライフ/g, LIFE_SVG)
+    .replace(/勾玉/g, MAGATAMA_SVG);
+}
+/* 静的な説明文（遊び方）では、数値を伴う表記だけアイコンにし、
+   用語の説明としての文字は残す */
+(function iconifyManualNotation(){
+  var root = document.getElementById("screen-manual");
+  if(!root) return;
+  var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  var nodes = [];
+  while(walker.nextNode()) nodes.push(walker.currentNode);
+  var re = /(勾玉|ライフ|火力|体力)(?=[+＋\-−]?\d|を\d)/;
+  nodes.forEach(function(node){
+    if(!re.test(node.nodeValue)) return;
+    var span = document.createElement("span");
+    span.innerHTML = esc(node.nodeValue)
+      .replace(/勾玉(?=[+＋\-−]?\d|を\d)/g, MAGATAMA_SVG)
+      .replace(/ライフ(?=[+＋\-−]?\d)/g, LIFE_SVG)
+      .replace(/火力(?=[+＋\-−]?\d)/g, ATK_SVG)
+      .replace(/体力(?=[+＋\-−]?\d)/g, HP_SVG);
+    node.parentNode.replaceChild(span, node);
+  });
+})();
+document.querySelectorAll(".menu-btn .mag").forEach(function(el){ el.innerHTML = MAGATAMA_SVG; });
+
+/* ================= Sound effects (WebAudio, synthesized) =================
+   音声ファイルは使わず、その場で合成する。AudioContext は最初の
+   タップ／キー入力で作って再開する（iOS 等の自動再生制限対策）。
+   音のオン・オフはタイトルと対戦画面のボタンで切り替えられる。 */
+var soundOn = true;
+var audioCtx = null, audioMaster = null, noiseBuffer = null;
+var lastSeAt = {};
+function unlockAudio(){
+  if(!soundOn) return;
+  try{
+    if(!audioCtx){
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if(!AC) return;
+      audioCtx = new AC();
+      audioMaster = audioCtx.createGain();
+      audioMaster.gain.value = 0.9;
+      var comp = audioCtx.createDynamicsCompressor();
+      audioMaster.connect(comp);
+      comp.connect(audioCtx.destination);
+      noiseBuffer = audioCtx.createBuffer(1, audioCtx.sampleRate, audioCtx.sampleRate);
+      var data = noiseBuffer.getChannelData(0);
+      for(var i=0;i<data.length;i++) data[i] = Math.random() * 2 - 1;
+    }
+    if(audioCtx.state === "suspended") audioCtx.resume();
+  }catch(e){ /* 音が出なくてもゲームは続ける */ }
+}
+function seTone(freq, dur, type, vol, delay, slideTo){
+  var t0 = audioCtx.currentTime + (delay || 0);
+  var osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+  osc.type = type || "triangle";
+  osc.frequency.setValueAtTime(freq, t0);
+  if(slideTo) osc.frequency.exponentialRampToValueAtTime(Math.max(20, slideTo), t0 + dur);
+  gain.gain.setValueAtTime(0.0001, t0);
+  gain.gain.exponentialRampToValueAtTime(vol, t0 + 0.012);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  osc.connect(gain); gain.connect(audioMaster);
+  osc.start(t0); osc.stop(t0 + dur + 0.05);
+}
+function seNoise(dur, vol, delay, filterFreq, slideTo){
+  var t0 = audioCtx.currentTime + (delay || 0);
+  var src = audioCtx.createBufferSource();
+  src.buffer = noiseBuffer;
+  src.loop = true;
+  var filter = audioCtx.createBiquadFilter();
+  filter.type = "bandpass";
+  filter.frequency.setValueAtTime(filterFreq || 1000, t0);
+  if(slideTo) filter.frequency.exponentialRampToValueAtTime(slideTo, t0 + dur);
+  filter.Q.value = 0.8;
+  var gain = audioCtx.createGain();
+  gain.gain.setValueAtTime(0.0001, t0);
+  gain.gain.exponentialRampToValueAtTime(vol, t0 + 0.015);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  src.connect(filter); filter.connect(gain); gain.connect(audioMaster);
+  src.start(t0); src.stop(t0 + dur + 0.05);
+}
+/* 同じ音が連鎖効果で重なりすぎないよう、種類ごとに間引く */
+var SE_MIN_INTERVAL = {click:40, hit:70, destroy:90, draw:130, heal:160, magatama:140};
+function playSe(name){
+  if(!soundOn || !audioCtx) return;
+  var now = performance.now();
+  var minGap = SE_MIN_INTERVAL[name] || 0;
+  if(minGap && lastSeAt[name] && now - lastSeAt[name] < minGap) return;
+  lastSeAt[name] = now;
+  try{
+    if(audioCtx.state === "suspended") audioCtx.resume();
+    switch(name){
+      case "click":
+        seTone(720, 0.06, "triangle", 0.055, 0, 520); break;
+      case "summon":
+        seTone(523, 0.13, "triangle", 0.11, 0);
+        seTone(784, 0.18, "triangle", 0.11, 0.07); break;
+      case "deploy":
+        seNoise(0.2, 0.09, 0, 700, 2400);
+        seTone(392, 0.14, "triangle", 0.11, 0);
+        seTone(587, 0.14, "triangle", 0.11, 0.06);
+        seTone(880, 0.22, "triangle", 0.12, 0.12); break;
+      case "cast":
+        seTone(880, 0.16, "sine", 0.09, 0);
+        seTone(1175, 0.16, "sine", 0.09, 0.07);
+        seTone(1568, 0.26, "sine", 0.09, 0.14);
+        seNoise(0.3, 0.035, 0, 3400, 5200); break;
+      case "attack":
+        seNoise(0.17, 0.13, 0, 2200, 500);
+        seTone(240, 0.18, "sawtooth", 0.06, 0, 80); break;
+      case "hit":
+        seNoise(0.13, 0.15, 0, 750, 300);
+        seTone(150, 0.17, "sine", 0.17, 0, 55); break;
+      case "block":
+        seTone(980, 0.08, "square", 0.045, 0);
+        seTone(740, 0.1, "square", 0.045, 0.06); break;
+      case "destroy":
+        seNoise(0.4, 0.17, 0, 900, 180);
+        seTone(320, 0.4, "sawtooth", 0.08, 0, 50); break;
+      case "draw":
+        seNoise(0.15, 0.045, 0, 2600, 3800); break;
+      case "heal":
+        seTone(784, 0.16, "sine", 0.07, 0);
+        seTone(1047, 0.22, "sine", 0.07, 0.09); break;
+      case "magatama":
+        seTone(1319, 0.1, "sine", 0.06, 0);
+        seTone(1760, 0.16, "sine", 0.06, 0.06); break;
+      case "life":
+        seNoise(0.22, 0.17, 0, 650, 220);
+        seTone(110, 0.32, "sine", 0.21, 0, 45);
+        seTone(196, 0.26, "sawtooth", 0.06, 0.02, 98); break;
+      case "turn":
+        seTone(659, 0.14, "triangle", 0.1, 0);
+        seTone(880, 0.2, "triangle", 0.11, 0.09);
+        seTone(1319, 0.14, "sine", 0.05, 0.19); break;
+      case "oppTurn":
+        seTone(440, 0.14, "triangle", 0.075, 0);
+        seTone(349, 0.2, "triangle", 0.075, 0.1); break;
+      case "start":
+        [523, 659, 784, 1047].forEach(function(f, i){
+          seTone(f, 0.2, "triangle", 0.11, i * 0.09);
+        }); break;
+      case "win":
+        [523, 659, 784, 1047, 784, 1047].forEach(function(f, i){
+          seTone(f, i === 5 ? 0.5 : 0.18, "triangle", 0.12, i * 0.13);
+        }); break;
+      case "lose":
+        [392, 330, 262, 196].forEach(function(f, i){
+          seTone(f, 0.26, "triangle", 0.1, i * 0.17);
+        }); break;
+      case "error":
+        seTone(180, 0.12, "square", 0.05, 0);
+        seTone(150, 0.16, "square", 0.05, 0.1); break;
+    }
+  }catch(e){ /* 音の失敗で進行を止めない */ }
+}
+function renderSoundToggles(){
+  document.querySelectorAll("[data-sound-toggle]").forEach(function(btn){
+    btn.textContent = soundOn ? "音：ON" : "音：OFF";
+    btn.setAttribute("aria-pressed", soundOn ? "true" : "false");
+  });
+}
+document.querySelectorAll("[data-sound-toggle]").forEach(function(btn){
+  btn.addEventListener("click", function(){
+    soundOn = !soundOn;
+    renderSoundToggles();
+    if(soundOn){ unlockAudio(); playSe("summon"); }
+  });
+});
+renderSoundToggles();
+document.addEventListener("pointerdown", unlockAudio);
+document.addEventListener("keydown", unlockAudio);
+/* ボタン全般のクリック音（カード自体は召喚・出陣などの音に任せる） */
+document.addEventListener("click", function(e){
+  var btn = e.target.closest ? e.target.closest("button") : null;
+  if(!btn || btn.disabled) return;
+  if(btn.classList.contains("card")) return;
+  if(btn.hasAttribute("data-sound-toggle")) return;
+  unlockAudio();
+  playSe("click");
+});
+
+
+/* ================= Effect text parsing =================
+   Effect bodies are parsed into small ops. Anything unparsed returns
+   null and is display-only (the card text still shows in detail). */
+function parseEffect(body){
+  var m;
+  /* 効果文の表記ゆれを解析用の正規形に戻す：
+     「○○にNダメージ」（変数・ランダム含む）は「○○の体力-N」、
+     明記された「自分の」は、旧来から「自分の」を含む形で書かれて
+     いた条件（自分のカードが破壊されたら等）を除き、省略形に戻す。
+     意味は変えない（人物指定なし＝自分、ダメージは被弾が発動）。 */
+  body = body
+    /* 「このカードが場／待機／戦場にいる間」（世界樹など）は
+       解析用に外す。常時（場所）は判定で担保され、世界樹は
+       累積処理側で場にいる間だけ有効にする。世界樹の累積・
+       場を離れたら戻る旨の括弧も同様。 */
+    .replace(/^このカードが(?:場|待機|戦場)にいる間、/, "")
+    .replace(/（累積する。このカードが場を離れたら戻る）$/, "")
+    /* 「自分の／相手の／両者の場の〜すべて」は場の明記なので、
+       従来の省略形（場所なし＝場）に戻して解析する */
+    .replace(/(自分の|相手の|両者の)場の(?=[^。]*すべて)/g, "$1")
+    .replace(/(両者の)場のランダムな/g, "$1ランダムな")
+    .replace(/(〈[^〉]+〉)すべての(?=魔力)/g, "$1の")
+    .replace(/場の(〈[^〉]+〉の(?=火力|魔力))/g, "$1")
+    .replace(/すべてが攻撃対象に選ばれて受ける/g, "が攻撃対象に選ばれて受ける")
+    .replace(/すべてが受けるダメージ/g, "が受けるダメージ")
+    .replace(/すべてはダメージを受けない/g, "はダメージを受けない")
+    .replace(/すべては(相手の効果で選ばれない|効果で選ばれない)/g, "は$1")
+    .replace(/(赤|青|緑|黒|無色)カードすべてが(?=与える|受ける)/g, "$1カードが")
+    .replace(/(赤|青|緑|黒|無色)カードすべてに先攻/g, "$1カードに先攻")
+    .replace(/にランダム(\d+)〜(\d+)ダメージ/g, "の体力-ランダム$1〜$2")
+    .replace(/に(\[[^\]]+\])ダメージ/g, "の体力-$1")
+    .replace(/に(\d+)ダメージ/g, "の体力-$1")
+    .replace(/自分の場のこのカード以外の/g, "このカード以外の")
+    .replace(/自分の場に(?=〈)/g, "")
+    .replace(/自分の(?=手札の枚数|場のカードが破壊されたら|戦場の〈[^〉]+〉が(?:破壊|攻撃対象)|カードが破壊されたら|カードが2枚以上破壊されているなら|カードの召喚効果|〈[^〉]+〉が(?:破壊されたら|合体したら|蘇生したら)|(?:赤|青|緑|黒|無色)カードが破壊されたら|ターン中|待機のカードが攻撃対象に選ばれた時)/g, "\u0005")
+    .replace(/自分の/g, "")
+    .replace(/\u0005/g, "自分の");
+  function ops(){ return Array.prototype.slice.call(arguments); }
+  /* 複合効果（1つの条件に2つの処理） */
+  if((m = body.match(/^ライフ-(\d+)、勾玉\+(\d+)$/)))
+    return ops({t:"life", n:-+m[1]}, {t:"magatama", n:+m[2]});
+  if((m = body.match(/^勾玉\+(\d+)、(\d+)枚ドローする$/)))
+    return ops({t:"magatama", n:+m[1]}, {t:"draw", n:+m[2]});
+  if((m = body.match(/^待機のカードすべての体力を(\d+)回復し、火力\+(\d+)$/)))
+    return ops({t:"healBenchAll", n:+m[1]}, {t:"buffBenchAllPerm", n:+m[2]});
+  if((m = body.match(/^このカードの体力を(\d+)回復し、最大体力-(\d+)$/)))
+    return ops({t:"healSelf", n:+m[1]}, {t:"maxHpDown", n:+m[2]});
+  if((m = body.match(/^相手の待機のカード1枚を選び、相手の手札に戻す。その後、(\d+)枚ドローする$/)))
+    return ops({t:"returnOppBenchOne"}, {t:"draw", n:+m[1]});
+  /* ---- v14調整の複合効果 ---- */
+  if((m = body.match(new RegExp("^勾玉\\+(\\d+)。墓地[のに]〈(ゴーレム|アンデッド|アニマル|ヒューマン|デミヒューマン|ドラゴン|オブジェクト|ゴブリン|フェアリー|プラント|アクアティック|ミステリー|スペル|エレメンタル|インセクト|スライム|ヨウカイ)〉が(\\d+)枚以上(?:あるなら|あれば)、さらに勾玉\\+(\\d+)$"))))
+    return ops({t:"magatama", n:+m[1]},
+      {t:"magatamaIfGraveTribeAtLeast", tribe:m[2], threshold:+m[3], n:+m[4]});
+  if((m = body.match(new RegExp("^勾玉\\+(\\d+)。墓地の〈(ゴーレム|アンデッド|アニマル|ヒューマン|デミヒューマン|ドラゴン|オブジェクト|ゴブリン|フェアリー|プラント|アクアティック|ミステリー|スペル|エレメンタル|インセクト|スライム|ヨウカイ)〉が(\\d+)枚以上あるなら、(\\d+)枚ドローする$"))))
+    return ops({t:"magatama", n:+m[1]},
+      {t:"drawIfGraveTribeAtLeast", tribe:m[2], threshold:+m[3], n:+m[4]});
+  if((m = body.match(new RegExp("^墓地の〈(ゴーレム|アンデッド|アニマル|ヒューマン|デミヒューマン|ドラゴン|オブジェクト|ゴブリン|フェアリー|プラント|アクアティック|ミステリー|スペル|エレメンタル|インセクト|スライム|ヨウカイ)〉1枚を選び、魔力を0にし、火力\\+(\\d+)して手札に移動する。勾玉\\+(\\d+)$"))))
+    return ops({t:"graveToHandTribeCostZero", tribe:m[1], atk:+m[2]},
+      {t:"magatama", n:+m[3]});
+  if((m = body.match(/^手札に『(.+?)』を(\d+)枚加え、勾玉\+(\d+)$/)))
+    return ops({t:"addNamedToHand", name:m[1], n:+m[2]},
+      {t:"magatama", n:+m[3]});
+  if((m = body.match(/^このカードは待機に蘇生する（1回だけ）。蘇生したら、勾玉\+(\d+)$/)))
+    return ops({t:"reviveSelfOnce", magatama:+m[1]});
+  if((m = body.match(/^(\d+)枚ドローする。相手の待機のカード1枚を選び、そのカードの体力-(\d+)$/)))
+    return ops({t:"draw", n:+m[1]}, {t:"dmgOppBenchChoose", n:+m[2]});
+
+  var COLOR_KEYS = {"赤":"red", "青":"blue", "緑":"green", "黒":"black", "無色":"colorless"};
+  var TRIBE = "〈(ゴーレム|アンデッド|アニマル|ヒューマン|デミヒューマン|ドラゴン|オブジェクト|ゴブリン|フェアリー|プラント|アクアティック|ミステリー|スペル|エレメンタル|インセクト|スライム|ヨウカイ)〉";
+  var P = [
+    /* 対象をプレイヤーが選ぶ効果（「選び」） */
+    [new RegExp("^このカード以外の" + TRIBE + "1枚を選び、そのカードの火力・体力\\+\\[このカードの火力・体力\\]。その後、このカードは消滅する。合体先がなければ待機に残る$"),
+      function(m){ return {t:"slimeMerge", namePart:m[1]}; }],
+    [/^待機の魔力(\d+)以下のカード1枚を選び、そのコピー（火力と体力を含む）を手札に加える$/,
+      function(m){ return {t:"copyBenchToHand", maxCost:+m[1]}; }],
+    [/^相手の待機のカード1枚を選び、そのカードは次のターン出陣できない$/,
+      function(){ return {t:"cannotDeployOppBench"}; }],
+    [/^墓地のカード1枚を選び、手札に移動する$/,
+      function(){ return {t:"graveToHand"}; }],
+    [new RegExp("^墓地の" + TRIBE + "1枚を選び、待機に戻す$"),
+      function(m){ return {t:"graveToBenchTribe", tribe:m[1]}; }],
+    [new RegExp("^墓地の" + TRIBE + "1枚を選び、待機に召喚する$"),
+      function(m){ return {t:"graveToBenchTribe", tribe:m[1]}; }],
+    [/^待機のこのカード以外のカード1枚を選び、手札に戻す$/,
+      function(){ return {t:"returnOwnBenchOne"}; }],
+    [/^待機のカード1枚を選び、待機に移動する。その際、移動（待機）の効果が発動する$/,
+      function(){ return {t:"benchMoveSelf"}; }],
+    [/^このカード以外のカード1枚を選び、このカードをそのカードに変化させる$/,
+      function(){ return {t:"transformCopyOwnField"}; }],
+    [/^相手の待機の〈オブジェクト〉以外のカード1枚を選び、相手の戦場のカードと入れ替える。相手の戦場にカードがなければ、そのカードを相手の戦場に移動する$/,
+      function(){ return {t:"swapOppBenchField"}; }],
+    [/^待機のカード1枚と、手札の〈スペル〉以外のカード1枚を選び、入れ替える（任意）$/,
+      function(){ return {t:"swapBenchHand"}; }],
+    [/^山札の上から(\d+)枚を見て、そのうち1枚を選んで手札に加える。残りは山札の下に置く$/,
+      function(m){ return {t:"lookTopDraw", n:+m[1]}; }],
+    [new RegExp("^手札の" + TRIBE + "のうち魔力が最も低いものから1枚を選び、待機に召喚する$"),
+      function(m){ return {t:"summonLowestTribe", tribe:m[1]}; }],
+    [new RegExp("^手札の" + TRIBE + "1枚を選び、破壊してもよい。破壊したら、このカードは手札に戻る$"),
+      function(m){ return {t:"sacrificeHandTribeReturn", tribe:m[1]}; }],
+    /* 相手が選ぶ効果（手札の破壊は破壊の効果も発動する） */
+    [/^相手は自身の手札のカード1枚を選び、破壊する$/,
+      function(){ return {t:"oppDestroyOwnHand", n:1}; }],
+    [/^相手は自身の手札のカードを1枚ずつ選び、合計(\d+)枚を破壊する$/,
+      function(m){ return {t:"oppDestroyOwnHand", n:+m[1]}; }],
+    [/^相手は自身の手札のカードを1枚ずつ選び、合計(\d+)枚を自身の山札に戻す。その後、自身の山札をシャッフルする$/,
+      function(m){ return {t:"oppHandToDeck", n:+m[1]}; }],
+    /* ランダムな対象 */
+    [/^相手の待機のランダムなカード1枚の体力-(\d+)を(\d+)回行う（毎回ランダムに選び直す）$/,
+      function(m){ return {t:"dmgOppBenchRandom", n:+m[1], times:+m[2]}; }],
+    [/^相手の待機のランダムなカード1枚の体力-(\d+)$/,
+      function(m){ return {t:"dmgOppBenchOne", n:+m[1]}; }],
+    [new RegExp("^相手の待機のランダムな" + TRIBE + "1枚の体力-(\\d+)$"),
+      function(m){ return {t:"dmgOppBenchTribe", tribe:m[1], n:+m[2]}; }],
+    [/^相手の手札のランダムなカード(\d+)枚を見る$/,
+      function(m){ return {t:"lookHand", n:+m[1]}; }],
+    [new RegExp("^山札の" + TRIBE + "のうちランダムな1枚を手札に加える$"),
+      function(m){ return {t:"tutorTribeRandom", tribe:m[1]}; }],
+    [/^手札（〈スペル〉以外）・待機・戦場にあるこのカード以外のランダムなカード1枚と入れ替わる$/,
+      function(){ return {t:"swapSelfRandom"}; }],
+    /* 相手のカードが対象で具体的な指定がない効果も、相手のカード
+       からプレイヤーが選ぶ（「相手の〜カード1枚を選び」） */
+    [/^相手の待機のカード1枚を選び、破壊する$/,
+      function(){ return {t:"destroyOppBenchOne"}; }],
+    [/^相手の待機のカード1枚を選び、相手の手札に戻す$/,
+      function(){ return {t:"returnOppBenchOne"}; }],
+    [/^相手の手札のカード1枚を選び、破壊する$/,
+      function(){ return {t:"destroyOppHand", n:1}; }],
+    [/^相手の手札のカードを1枚ずつ選び、合計(\d+)枚を破壊する$/,
+      function(m){ return {t:"destroyOppHand", n:+m[1]}; }],
+    [/^相手の手札のカードを1枚ずつ選び、合計(\d+)枚を見る$/,
+      function(m){ return {t:"lookOppHandChoose", n:+m[1]}; }],
+    [/^手札のカード1枚を選び、破壊し、(\d+)枚ドローする$/,
+      function(m){ return {t:"discardDraw", n:+m[1]}; }],
+    [/^待機の傷ついたカード1枚を選び、その体力を(\d+)回復$/,
+      function(m){ return {t:"healBenchOne", n:+m[1]}; }],
+    [/^傷ついたカード1枚を選び、その体力を(\d+)回復$/,
+      function(m){ return {t:"healAllyOne", n:+m[1]}; }],
+    [/^待機の〈オブジェクト〉以外のカード1枚を選び、その火力\+(\d+)$/,
+      function(m){ return {t:"buffBenchOnePerm", n:+m[1]}; }],
+    [new RegExp("^手札の" + TRIBE + "1枚を選び、待機に召喚する$"),
+      function(m){ return {t:"freeBenchTribe", tribe:m[1]}; }],
+    [/^手札の〈スペル〉以外のカード1枚を選び、裏向きで待機に召喚する。そのカードは待機にいる間、効果を使えない$/,
+      function(){ return {t:"faceDownSummon"}; }],
+    [/^〈オブジェクト〉1枚を選び、そのカードにこのカードの火力と体力を移し、そのカードが出陣できるようにする$/,
+      function(){ return {t:"transferParamsToObject"}; }],
+    /* カード名を参照する効果 */
+    [/^手札に『(.+?)』を(\d+)枚加え、このカードは消滅する$/,
+      function(m){ return {t:"addNamedToHand", name:m[1], n:+m[2], vanish:true}; }],
+    [/^手札に『(.+?)』を(\d+)枚加える$/,
+      function(m){ return {t:"addNamedToHand", name:m[1], n:+m[2]}; }],
+    [/^墓地に『(.+?)』を(\d+)枚加える$/,
+      function(m){ return {t:"addNamedToGrave", name:m[1], n:+m[2]}; }],
+    [/^このカードの体力\+\[墓地の『(.+?)』の枚数\]$/,
+      function(m){ return {t:"hpUpPerGraveName", name:m[1]}; }],
+    [/^このカードは『(.+?)』に変化して戦場に出陣する。戦場にあったカードは破壊される$/,
+      function(m){ return {t:"transformToField", name:m[1]}; }],
+    [/^このカードは『(.+?)』に変化する$/,
+      function(m){ return {t:"transformSelf", name:m[1]}; }],
+    [/^両者の、名前に『(.+?)』を含むカードすべてを消滅させる。消滅したカードの体力の合計と同じ体力を持つ『(.+?)』を、戦場に出陣する$/,
+      function(m){ return {t:"slimeBucket", namePart:m[1], into:m[2]}; }],
+    /* 勾玉・ライフ・ドロー */
+    [/^勾玉\+(\d+)$/, function(m){ return {t:"magatama", n:+m[1]}; }],
+    [/^(\d+)枚ドローする$/, function(m){ return {t:"draw", n:+m[1]}; }],
+    [/^ライフ\+(\d+)$/, function(m){ return {t:"life", n:+m[1]}; }],
+    [/^相手はライフ-(\d+)$/, function(m){ return {t:"dmgOppLife", n:+m[1]}; }],
+    [/^このカードを破壊したプレイヤーはライフ-(\d+)$/,
+      function(m){ return {t:"dmgDestroyerLife", n:+m[1]}; }],
+    [/^相手の勾玉(\d+)つを奪う$/,
+      function(m){ return {t:"stealMagatama", n:+m[1]}; }],
+    [/^相手は勾玉-(\d+)$/, function(m){ return {t:"magatamaOppLose", n:+m[1]}; }],
+    [/^相手は勾玉-(\d+)、勾玉\+(\d+)$/,
+      function(m){ return {t:"magatamaShift", lose:+m[1], gain:+m[2]}; }],
+    [/^勾玉\+\[待機のカードの枚数\]$/,
+      function(){ return {t:"magatamaPerBench"}; }],
+    [new RegExp("^勾玉\\+\\[" + TRIBE + "の枚数\\]$"),
+      function(m){ return {t:"magatamaPerTribe", tribe:m[1]}; }],
+    [/^自分と相手の勾玉を合計し、半分ずつに分け合う（端数は自分が多く持つ）$/,
+      function(){ return {t:"balanceMagatama"}; }],
+    [/^山札の上から(\d+)枚を見る$/,
+      function(m){ return {t:"lookDeck", n:+m[1]}; }],
+    /* ダメージ */
+    [/^相手の待機のカードすべての体力-(\d+)$/,
+      function(m){ return {t:"dmgOppBenchAll", n:+m[1]}; }],
+    [/^相手の戦場のカードの体力-(\d+)$/,
+      function(m){ return {t:"dmgOppField", n:+m[1]}; }],
+    [/^相手の戦場のカードすべての体力-(\d+)$/,
+      function(m){ return {t:"dmgOppField", n:+m[1]}; }],
+    [/^相手のカードすべての体力-(\d+)$/,
+      function(m){ return {t:"dmgOppFieldBenchAll", n:+m[1]}; }],
+    [/^両者のカードすべての体力-(\d+)$/,
+      function(m){ return {t:"dmgAllFieldBenchBoth", n:+m[1]}; }],
+    [/^両者の待機のカードすべての体力-(\d+)$/,
+      function(m){ return {t:"dmgAllBenchBoth", n:+m[1]}; }],
+    [/^待機の(赤|青|緑|黒|無色)カード以外のカードすべての体力-(\d+)$/,
+      function(m){ return {t:"dmgOwnBenchNonColor", color:COLOR_KEYS[m[1]], n:+m[2]}; }],
+    [/^待機のカードすべて（このカードを含む）の体力-(\d+)$/,
+      function(m){ return {t:"dmgOwnBenchAll", n:+m[1]}; }],
+    [/^攻撃したカードの体力-(\d+)$/,
+      function(m){ return {t:"dmgAttacker", n:+m[1]}; }],
+    [/^このカードを攻撃したカードの体力-(\d+)$/,
+      function(m){ return {t:"dmgSource", n:+m[1]}; }],
+    /* 「このカードにNダメージ」は効果ダメージ（被弾が発動する。
+       ダイナマイト・焚き火・時限爆弾の自身へのダメージも同じ。
+       解析時に「このカードの体力-N」へ正規化されている） */
+    [/^このカードの体力-(\d+)$/,
+      function(m){ return {t:"dmgSelf", n:+m[1]}; }],
+    [/^攻撃したカードの体力-\[受けたダメージ\]$/,
+      function(){ return {t:"reflectDamage"}; }],
+    /* 体力をN回復（最大体力を超えない） */
+    [/^このカードの体力を(\d+)回復$/,
+      function(m){ return {t:"healSelf", n:+m[1]}; }],
+    [/^戦場のカードの体力を(\d+)回復$/,
+      function(m){ return {t:"healFieldOwn", n:+m[1]}; }],
+    [/^待機のカードすべての体力を(\d+)回復$/,
+      function(m){ return {t:"healBenchAll", n:+m[1]}; }],
+    [/^カードすべての体力を(\d+)回復$/,
+      function(m){ return {t:"healAllyAll", n:+m[1]}; }],
+    [new RegExp("^" + TRIBE + "すべての体力を(\\d+)回復$"),
+      function(m){ return {t:"healTribeAll", tribe:m[1], n:+m[2]}; }],
+    [new RegExp("^両者の" + TRIBE + "すべての体力を(\\d+)回復$"),
+      function(m){ return {t:"healBothTribe", tribe:m[1], n:+m[2]}; }],
+    [/^ライフ-(\d+)、このカードの体力を全回復$/,
+      function(m){ return {t:"lifeCostFullHeal", n:+m[1]}; }],
+    /* 体力+N（現在の体力のみ。最大体力は変わらない） */
+    [new RegExp("^" + TRIBE + "すべての体力\\+(\\d+)$"),
+      function(m){ return {t:"hpUpTribeAll", tribe:m[1], n:+m[2]}; }],
+    [/^カードすべての体力\+(\d+)$/,
+      function(m){ return {t:"hpUpAllyAll", n:+m[1]}; }],
+    [/^(赤|青|緑|黒|無色)カードすべての体力\+(\d+)$/,
+      function(m){ return {t:"hpUpColorAll", color:COLOR_KEYS[m[1]], n:+m[2]}; }],
+    [/^待機のカードすべての体力\+(\d+)$/,
+      function(m){ return {t:"hpUpBenchAll", n:+m[1]}; }],
+    [/^このカードの火力・体力×2$/,
+      function(){ return {t:"doubleAtkHpSelf"}; }],
+    [/^このカードの体力×2$/,
+      function(){ return {t:"doubleHpSelf"}; }],
+    /* 火力+N・火力-N */
+    [/^このカードの火力\+(\d+)$/,
+      function(m){ return {t:"buffSelfPerm", n:+m[1]}; }],
+    [/^待機のカードすべての火力\+(\d+)$/,
+      function(m){ return {t:"buffBenchAllPerm", n:+m[1]}; }],
+    [new RegExp("^このターン中、待機の" + TRIBE + "すべての火力\\+(\\d+)$"),
+      function(m){ return {t:"buffBenchAllTemp", tribe:m[1], n:+m[2]}; }],
+    [/^このターン中、待機のカードすべての火力\+(\d+)$/,
+      function(m){ return {t:"buffBenchAllTemp", n:+m[1]}; }],
+    [new RegExp("^" + TRIBE + "すべての火力\\+(\\d+)$"),
+      function(m){ return {t:"buffTribeAllPerm", tribe:m[1], n:+m[2]}; }],
+    [/^(赤|青|緑|黒|無色)カードすべての火力\+(\d+)$/,
+      function(m){ return {t:"buffOwnFieldColor", color:COLOR_KEYS[m[1]], n:+m[2]}; }],
+    [/^両者のカードすべての火力\+(\d+)$/,
+      function(m){ return {t:"buffAllCards", n:+m[1]}; }],
+    [/^このカードの火力・体力\+\[待機の〈オブジェクト〉の枚数\]$/,
+      function(){ return {t:"buffSelfPerBenchObject"}; }],
+    [/^相手の戦場のカードの火力-(\d+)$/,
+      function(m){ return {t:"debuffOppField", n:+m[1]}; }],
+    [/^攻撃したカードの火力-(\d+)$/,
+      function(m){ return {t:"debuffAttacker", n:+m[1]}; }],
+    [/^このカードの火力と体力を、相手の戦場のカードと同じにする$/,
+      function(){ return {t:"copyOppFieldStats"}; }],
+    /* 移動・破壊・出陣できない */
+    [/^このカードを破壊する$/, function(){ return {t:"destroySelf"}; }],
+    [/^このカードは手札に戻る$/, function(){ return {t:"returnSelf"}; }],
+    [/^このカードは待機に戻る$/, function(){ return {t:"selfToBench"}; }],
+    [/^このカードは山札に戻り、その山札をシャッフルする$/,
+      function(){ return {t:"returnSelfDeck"}; }],
+    [/^相手の待機のカードすべてを相手の手札に戻す$/,
+      function(){ return {t:"returnOppBenchAll"}; }],
+    [/^相手のカードすべてを相手の手札に戻す$/,
+      function(){ return {t:"returnOppFieldBenchAll"}; }],
+    [/^相手の戦場のカードを相手の手札に戻す$/,
+      function(){ return {t:"returnOppFieldOne"}; }],
+    [/^相手の待機のカードすべては次のターン出陣できない$/,
+      function(){ return {t:"cannotDeployOppBenchAll"}; }],
+    [/^攻撃したカードは次のターン攻撃できない$/,
+      function(){ return {t:"cannotAttacker"}; }],
+    [/^山札の一番上のカードを待機に召喚する$/,
+      function(){ return {t:"summonDeckTop"}; }],
+    /* 常時（場所にいる間ずっと働く） */
+    [/^このカードはすべての属性として扱う$/,
+      function(){ return {t:"passiveAllColors"}; }],
+    [/^終了フェーズに自分の待機のカードが攻撃対象に選ばれた時、そのダメージを代わりにこのカードが受ける（攻撃対象の被弾は発動する）$/,
+      function(){ return {t:"passiveShield"}; }],
+    [/^このカードの召喚コストは0$/,
+      function(){ return {t:"passiveFreeSummon"}; }],
+    [/^このカードは手札から直接戦場に出陣できる$/,
+      function(){ return {t:"passiveDirectDeploy"}; }],
+    [/^このカードの魔力-\[自分の手札の枚数\]（0未満にはならない）$/,
+      function(){ return {t:"passiveCostReduceByHand"}; }],
+    [/^このカードが受けるダメージ-(\d+)$/,
+      function(m){ return {t:"passiveSelfDmgReduce", n:+m[1]}; }],
+    [new RegExp("^このカードの、" + TRIBE + "へのダメージ\\+(\\d+)$"),
+      function(m){ return {t:"passiveDmgPlusVs", tribe:m[1], n:+m[2]}; }],
+    [new RegExp("^このカードが" + TRIBE + "に与えるダメージ×2$"),
+      function(m){ return {t:"passiveDmgDoubleVs", tribe:m[1]}; }],
+    [new RegExp("^このカードは" + TRIBE + "にダメージを与えられない$"),
+      function(m){ return {t:"passiveNoDmgVs", tribe:m[1]}; }],
+    [/^このカードは終了フェーズに相手の待機のカードを攻撃できない$/,
+      function(){ return {t:"passiveNoBenchAttack"}; }],
+    [/^召喚コスト0で召喚したら、このカードの火力×2$/,
+      function(){ return {t:"passiveDoubleAtkFree"}; }],
+    [new RegExp("^" + TRIBE + "が受けるダメージ-(\\d+)$"),
+      function(m){ return {t:"passiveTribeDmgReduce", tribe:m[1], n:+m[2]}; }],
+    [new RegExp("^" + TRIBE + "の火力\\+(\\d+)$"),
+      function(m){ return {t:"passiveTribeAtkUp", tribe:m[1], n:+m[2]}; }],
+    [new RegExp("^待機の" + TRIBE + "はダメージを受けない$"),
+      function(m){ return {t:"passiveNoDmgBenchTribe", tribe:m[1]}; }],
+    [/^戦場の(赤|青|緑|黒|無色)カードに先攻を付与する$/,
+      function(m){ return {t:"passiveGrantFirstStrike", color:COLOR_KEYS[m[1]]}; }],
+    [new RegExp("^相手の戦場のカードが" + TRIBE + "を攻撃したとき、攻撃したカードの体力-(\\d+)$"),
+      function(m){ return {t:"passiveThornsTribe", tribe:m[1], n:+m[2]}; }],
+    [/^両者のカードが破壊されたら、そのカードのコピーを手札に加える$/,
+      function(){ return {t:"passiveCopyDestroyed"}; }],
+    [/^自分がドローするとき、代わりに手札のランダムなカード1枚のコピーを手札に加える（手札が空のときは通常どおりドローする）$/,
+      function(){ return {t:"passiveDrawCopy"}; }],
+    /* ---- v4で追加された効果 ---- */
+    [/^このカードを山札に戻し、山札をシャッフルする$/,
+      function(){ return {t:"returnSelfDeck"}; }],
+    [/^両者のこのカード以外のカードすべての火力を(\d+)にする$/,
+      function(m){ return {t:"setAllOtherAtk", n:+m[1]}; }],
+    [/^このカードは相手の戦場のカードと同じ属性として扱う$/,
+      function(){ return {t:"passiveChameleon"}; }],
+    [/^このカードの体力が最大体力未満なら、待機のカード1枚を選び、そのカードの体力-(\d+)、このカードの体力を(\d+)回復$/,
+      function(m){ return {t:"hyenaDrain", n:+m[1], heal:+m[2]}; }],
+    [new RegExp("^" + TRIBE + "に攻撃したら、このカードの体力を(\\d+)回復$"),
+      function(m){ return {t:"healSelfIfAttackTribe", tribe:m[1], n:+m[2]}; }],
+    [new RegExp("^" + TRIBE + "に攻撃したら、このカードの体力\\+(\\d+)$"),
+      function(m){ return {t:"healSelfIfAttackTribe", tribe:m[1], n:+m[2], hpUp:true}; }],
+    [new RegExp("^待機の" + TRIBE + "1枚を選び、戦場に出陣させる$"),
+      function(m){ return {t:"deployBenchTribeFree", tribe:m[1]}; }],
+    [/^勾玉\+\[相手の戦場のカードの火力\]$/,
+      function(){ return {t:"magatamaPerOppFieldAtk"}; }],
+    [/^手札のカードすべての召喚コスト-(\d+)$/,
+      function(m){ return {t:"passiveSummonCostReduce", n:+m[1]}; }],
+    [/^手札の(赤|青|緑|黒|無色)カードすべての召喚コスト-(\d+)$/,
+      function(m){ return {t:"passiveSummonCostReduce", color:COLOR_KEYS[m[1]], n:+m[2]}; }],
+    [/^(\d+)%で勾玉\+(\d+)$/,
+      function(m){ return {t:"chanceMagatama", pct:+m[1], n:+m[2]}; }],
+    [/^(\d+)%でライフ\+(\d+)、(\d+)%でライフ-(\d+)$/,
+      function(m){ return {t:"chanceLife", pct:+m[1], gain:+m[2], lose:+m[4]}; }],
+    [/^待機のカードすべてのコピー（火力と体力は初期状態）を手札に加える$/,
+      function(){ return {t:"copyBenchAllToHand"}; }],
+    [/^待機のカードが3枚なら、待機のカード1枚を選び、手札に戻す。その後、手札の〈スペル〉以外のカード1枚を選び、待機に召喚する$/,
+      function(){ return {t:"shootingStar"}; }],
+    [/^待機のカード1枚を選び、そのカードは次のターンはダメージを受けない$/,
+      function(){ return {t:"barrierBenchOne"}; }],
+    [/^攻撃したカードの体力-\[受けたダメージの半分（切り上げ）\]$/,
+      function(){ return {t:"reflectHalfDamage"}; }],
+    [/^待機のカード1枚と墓地のカード1枚を選び、入れ替える$/,
+      function(){ return {t:"swapBenchGrave"}; }],
+    [/^戦場のカードの火力\+(\d+)、体力\+(\d+)$/,
+      function(m){ return {t:"buffFieldAtkHp", atk:+m[1], hp:+m[2]}; }],
+    [/^このカードは効果で選ばれない$/,
+      function(){ return {t:"passiveUntargetable", scope:"all"}; }],
+    [/^このカードは相手の効果で選ばれない$/,
+      function(){ return {t:"passiveUntargetable", scope:"opp"}; }],
+    [/^相手の手札のランダムなカード(\d+)枚を破壊する$/,
+      function(m){ return {t:"destroyOppHandRandom", n:+m[1]}; }],
+    [/^相手の待機のカード1枚を選び、そのカードの体力-(\d+)$/,
+      function(m){ return {t:"dmgOppBenchChoose", n:+m[1]}; }],
+    [/^ダメージで破壊されたなら、両者のカードすべてを破壊する$/,
+      function(){ return {t:"destroyAllFieldIfByDamage"}; }],
+    [/^(赤|青|緑|黒|無色)カードが与えるダメージ\+(\d+)$/,
+      function(m){ return {t:"passiveColorDamagePlus", color:COLOR_KEYS[m[1]], n:+m[2]}; }],
+    [new RegExp("^待機の" + TRIBE + "1枚を選び、そのカードの魔力-(\\d+)$"),
+      function(m){ return {t:"costDownBenchTribe", tribe:m[1], n:+m[2]}; }],
+    [new RegExp("^このカード以外の" + TRIBE + "すべてを破壊し、このカードの火力\\+\\[破壊した枚数\\]$"),
+      function(m){ return {t:"destroyOwnTribeBuffSelf", tribe:m[1]}; }],
+    [/^両者の体力(\d+)以上のカードすべてを破壊する$/,
+      function(m){ return {t:"destroyAllFieldHpAtLeast", n:+m[1]}; }],
+    [/^両者の(赤|青|緑|黒|無色)カード以外のカードすべての体力-(\d+)$/,
+      function(m){ return {t:"dmgAllNonColor", color:COLOR_KEYS[m[1]], n:+m[2]}; }],
+    [/^相手の戦場のカードを破壊する$/,
+      function(){ return {t:"destroyOppField"}; }],
+    [/^待機のカードが受けるダメージ-(\d+)$/,
+      function(m){ return {t:"passiveBenchDamageReduce", n:+m[1]}; }],
+    [new RegExp("^両者の" + TRIBE + "すべての体力\\+(\\d+)、両者の" + TRIBE + "すべての体力-(\\d+)$"),
+      function(m){ return {t:"hpUpDownBothTribes", upTribe:m[1], up:+m[2], downTribe:m[3], down:+m[4]}; }],
+    [/^自分の場のカードが破壊されたら、そのカードのコピーを手札に加える$/,
+      function(){ return {t:"passiveCopyOwnDestroyed"}; }],
+    [new RegExp("^待機の" + TRIBE + "1枚を選び、そのカードの火力\\+(\\d+)$"),
+      function(m){ return {t:"buffBenchTribeOne", tribe:m[1], n:+m[2]}; }],
+    [/^攻撃したカードの体力-(\d+)、このカードは手札に戻る$/,
+      function(m){ return {t:"dmgAttackerReturnSelf", n:+m[1]}; }],
+    [/^両者のランダムなカード1枚の体力-(\d+)$/,
+      function(m){ return {t:"dmgAllFieldRandom", n:+m[1], times:1}; }],
+    [/^両者のランダムなカード1枚の体力-(\d+)を(\d+)回行う（毎回ランダムに選び直す）$/,
+      function(m){ return {t:"dmgAllFieldRandom", n:+m[1], times:+m[2]}; }],
+    [/^攻撃したカードを相手の山札に戻し、相手の山札をシャッフルする$/,
+      function(){ return {t:"returnAttackerDeck"}; }],
+    [/^このターン自分のカードが2枚以上破壊されているなら、そのうち火力が最も高いカードを手札に移動する$/,
+      function(){ return {t:"fountainReturn"}; }],
+    [/^このカードの火力-(\d+)$/,
+      function(m){ return {t:"debuffSelf", n:+m[1]}; }],
+    [/^待機のカード1枚を選び、戦場のカードと入れ替える。その際、出陣の効果が発動する$/,
+      function(){ return {t:"swapOwnBenchField"}; }],
+    [/^相手の待機の体力(\d+)以下のカードすべてを相手の手札に戻す$/,
+      function(m){ return {t:"returnOppBenchHpAtMost", n:+m[1]}; }],
+    [/^相手は次のターン攻撃できない$/,
+      function(){ return {t:"noAttackOppNextTurn"}; }],
+    [/^相手の待機のカード1枚を選び、そのカードに後攻を付与する$/,
+      function(){ return {t:"grantStrikeOppBench", strike:"last"}; }],
+    [/^待機のカード1枚を選び、そのカードに先攻を付与する$/,
+      function(){ return {t:"grantStrikeOwnBench", strike:"first"}; }],
+    [/^両者はそれぞれ(\d+)枚ドローする$/,
+      function(m){ return {t:"bothDraw", n:+m[1]}; }],
+    [/^このターンと次のターンは戦闘が発生しない$/,
+      function(){ return {t:"noCombatThisAndNext"}; }],
+    [/^このカードの火力は相手の戦場のカードと同じ$/,
+      function(){ return {t:"passiveMirrorAtk"}; }],
+    [/^両者の戦場のカードの火力と体力をそれぞれ合計し、平均を切り上げて両者の戦場のカードに適用する$/,
+      function(){ return {t:"equalizeFieldStats"}; }],
+    [new RegExp("^" + TRIBE + "があるなら、このカードの火力\\+(\\d+)$"),
+      function(m){ return {t:"passiveAtkIfTribePresent", tribe:m[1], n:+m[2]}; }],
+    [/^このカードはダメージを受けない$/,
+      function(){ return {t:"passiveSelfNoDamage"}; }],
+    [new RegExp("^山札の" + TRIBE + "のうちランダムな1枚を、待機に召喚する$"),
+      function(m){ return {t:"summonDeckTribeRandom", tribe:m[1]}; }],
+    [/^このカードの火力-(\d+)、体力\+(\d+)$/,
+      function(m){ return {t:"debuffSelfHpUp", atk:+m[1], hp:+m[2]}; }],
+    [/^(赤|青|緑|黒|無色)カードが受けるダメージ-(\d+)$/,
+      function(m){ return {t:"passiveColorDamageReduce", color:COLOR_KEYS[m[1]], n:+m[2]}; }],
+    [new RegExp("^両者の" + TRIBE + "以外のカードすべての体力-ランダム(\\d+)〜(\\d+)$"),
+      function(m){ return {t:"dmgAllNonTribeRandom", tribe:m[1], min:+m[2], max:+m[3]}; }],
+    [new RegExp("^" + TRIBE + "1枚を選び、そのカードの体力\\+(\\d+)$"),
+      function(m){ return {t:"hpUpFieldTribeOne", tribe:m[1], n:+m[2]}; }],
+    [/^勾玉をすべて消費し、このカードの火力・体力\+\[消費した数\]$/,
+      function(){ return {t:"consumeMagatamaBuffSelf"}; }],
+    [/^待機のカード1枚を選び、そのカードの体力\+(\d+)$/,
+      function(m){ return {t:"hpUpBenchOneChoose", n:+m[1]}; }],
+    [/^待機のカード1枚を選び、そのカードの最大体力\+(\d+)$/,
+      function(m){ return {t:"maxHpUpBenchOneChoose", n:+m[1]}; }],
+    [/^両者はそれぞれライフ\+(\d+)$/,
+      function(m){ return {t:"bothLife", n:+m[1]}; }],
+    [/^両者はそれぞれ勾玉\+(\d+)$/,
+      function(m){ return {t:"bothMagatama", n:+m[1]}; }],
+    [/^待機のランダムなカード1枚の体力を(\d+)回復$/,
+      function(m){ return {t:"healBenchRandom", n:+m[1]}; }],
+    [/^両者のカードすべては効果で移動しない$/,
+      function(){ return {t:"passiveMoveBlockAll"}; }],
+    [new RegExp("^このカード以外の" + TRIBE + "が受けるダメージを、代わりにこのカードが受ける（元のカードの被弾は発動する）$"),
+      function(m){ return {t:"passiveDamageRedirectTribe", tribe:m[1]}; }],
+    [new RegExp("^待機の" + TRIBE + "1枚を選び、そのカードの体力-(\\d+)、このカードの火力\\+(\\d+)$"),
+      function(m){ return {t:"dmgOwnBenchTribeBuffSelf", tribe:m[1], n:+m[2], buff:+m[3]}; }],
+    [/^待機のカード1枚を選び、破壊する。このカードの火力\+\[破壊したカードの火力\]$/,
+      function(){ return {t:"destroyOwnBenchBuffByAtk"}; }],
+    [new RegExp("^自分の戦場の" + TRIBE + "が破壊されたら、このカードの体力\\+(\\d+)$"),
+      function(m){ return {t:"passiveDestroyedFieldTribeHpUp", tribe:m[1], n:+m[2]}; }],
+    [/^このカードの最大体力\+\[墓地の『(.+?)』の枚数\]$/,
+      function(m){ return {t:"maxHpUpPerGraveName", name:m[1]}; }],
+    [/^相手の手札のランダムなカード1枚は、次の相手のターンは召喚できない$/,
+      function(){ return {t:"cannotSummonOppHandRandom"}; }],
+    [new RegExp("^両者のランダムな" + TRIBE + "1枚の体力-(\\d+)。体力を減らしたら、このカードの体力を(\\d+)回復$"),
+      function(m){ return {t:"dmgAllTribeRandomHealSelf", tribe:m[1], n:+m[2], heal:+m[3]}; }],
+    [/^ライフが(\d+)以上なら、ライフ-1、このカードの最大体力\+(\d+)$/,
+      function(m){ return {t:"lifeCostMaxHpUp", threshold:+m[1], n:+m[2]}; }],
+    [/^このカードの最大体力\+(\d+)、体力を(\d+)回復$/,
+      function(m){ return {t:"maxHpUpHealSelf", max:+m[1], heal:+m[2]}; }],
+    [/^このカードは効果で移動しない$/,
+      function(){ return {t:"passiveMoveBlockSelf"}; }],
+    [/^相手の戦場のカードに後攻を付与する$/,
+      function(){ return {t:"grantStrikeOppField", strike:"last"}; }],
+    [/^攻撃したカードを破壊する$/,
+      function(){ return {t:"destroyAttacker"}; }],
+    [/^自分のカードが破壊されたら、このカードの火力\+(\d+)、体力\+(\d+)$/,
+      function(m){ return {t:"passiveOwnDestroyedBuff", atk:+m[1], hp:+m[2]}; }],
+    [/^自分の(赤|青|緑|黒|無色)カードが破壊されたら、勾玉\+(\d+)$/,
+      function(m){ return {t:"passiveOwnColorDestroyedMagatama", color:COLOR_KEYS[m[1]], n:+m[2]}; }],
+    [/^戦場のカードを破壊し、勾玉\+\[破壊したカードの魔力\]$/,
+      function(){ return {t:"sacrificeFieldMagatama"}; }],
+    [/^墓地のランダムなカード1枚と入れ替わる$/,
+      function(){ return {t:"swapSelfGraveRandom"}; }],
+    [/^相手の戦場のカードの体力-\[墓地のカードの枚数\]$/,
+      function(){ return {t:"dmgOppFieldPerGrave"}; }],
+    [/^両者はそれぞれ墓地のカード1枚を選び、手札に移動する$/,
+      function(){ return {t:"bothGraveToHandChoose"}; }],
+    [/^両者はそれぞれ待機のカード1枚を選び、手札に戻す$/,
+      function(){ return {t:"bothBenchReturnChoose"}; }],
+    [/^自分のターン中、このカードの火力・体力\+(\d+)$/,
+      function(m){ return {t:"passiveOwnTurnBuff", n:+m[1]}; }],
+    [/^相手の手札のランダムなカード(\d+)枚を相手の山札に戻し、相手の山札をシャッフルする$/,
+      function(m){ return {t:"oppHandRandomToDeck", n:+m[1]}; }],
+    [/^墓地のカードを1枚ずつ選び、合計(\d+)枚を手札に移動する$/,
+      function(m){ return {t:"graveToHand", n:+m[1]}; }],
+    [/^このカードが相手の待機のカードに与えるダメージ×2$/,
+      function(){ return {t:"passiveBenchDamageDouble"}; }],
+    /* ---- v6で追加された効果 ---- */
+    [/^カード1枚を選び、そのカードの体力を(\d+)回復$/,
+      function(m){ return {t:"healAllyOne", n:+m[1]}; }],
+    [/^墓地のカード1枚を選び、待機に蘇生する$/,
+      function(){ return {t:"graveToBench"}; }],
+    [/^〈オブジェクト〉1枚を選び、そのカードの火力\+(\d+)$/,
+      function(m){ return {t:"buffObjectOne", n:+m[1]}; }],
+    [new RegExp("^" + TRIBE + "は効果で選ばれない$"),
+      function(m){ return {t:"passiveTribeUntargetable", tribe:m[1]}; }],
+    [/^相手の戦場のカードは火力-(\d+)$/,
+      function(m){ return {t:"passiveOppFieldAtkDown", n:+m[1]}; }],
+    [/^両者の赤カードすべての火力\+1、両者の緑カードすべての最大体力\+1、両者の青カードすべての出陣コスト-1、両者の黒カードすべての召喚コスト-1$/,
+      function(){ return {t:"passiveCampfire"}; }],
+    [/^次の相手のターンの終わりまで、両者の待機のカードすべての効果は発動しない$/,
+      function(){ return {t:"darkBench"}; }],
+    [/^山札の魔力(\d+)以下のカード1枚を選び、待機に召喚する$/,
+      function(m){ return {t:"summonDeckChoose", maxCost:+m[1]}; }],
+    [/^墓地のランダムなカード(\d+)枚を手札に移動する$/,
+      function(m){ return {t:"graveRandomToHand", n:+m[1]}; }],
+    [/^墓地のカードを古い順に最大(\d+)枚消滅させ、\[消滅させた枚数\]ドローする$/,
+      function(m){ return {t:"requiem", n:+m[1]}; }],
+    [/^墓地と手札を入れ替える。このとき破壊の効果は発動しない$/,
+      function(){ return {t:"swapGraveHand"}; }],
+    [/^このカードは待機に蘇生する（1回だけ）$/,
+      function(){ return {t:"reviveSelfOnce"}; }],
+    [new RegExp("^自分の" + TRIBE + "が破壊されたら、このカードの火力\\+(\\d+)$"),
+      function(m){ return {t:"passiveOwnFieldTribeDestroyedAtkUp", tribe:m[1], n:+m[2]}; }],
+    /* ---- v7で追加された効果 ---- */
+    [/^待機のカード1枚を選び、再召喚する（召喚と移動（待機）の効果が再び発動する）$/,
+      function(){ return {t:"resummonBench"}; }],
+    [/^手札のカードすべてを破壊し、\[破壊した枚数\]ドローする$/,
+      function(){ return {t:"destroyHandAllDraw"}; }],
+    [/^手札のカードを1枚ずつ選び、合計(\d+)枚を破壊する。その後、(\d+)枚ドローする$/,
+      function(m){ return {t:"destroyHandChooseDraw", n:+m[1], draw:+m[2]}; }],
+    [/^両者のカード1枚を選び、そのカードの火力\+(\d+)。そのカードは「敗北：このカードを破壊する」の効果を得る$/,
+      function(m){ return {t:"drugBuff", n:+m[1]}; }],
+    /* ---- 今回追加された効果 ---- */
+    [new RegExp("^自分の戦場の" + TRIBE + "が攻撃対象に選ばれて受けたダメージで破壊されるとき、代わりにこのカードを破壊する（攻撃対象の被弾は発動する。全体・ランダムなダメージや効果による破壊は肩代わりしない）$"),
+      function(m){ return {t:"passiveSubstituteFieldTribe", tribe:m[1]}; }],
+    [/^自分のカードの召喚効果が発動したら、1枚ドローする$/,
+      function(){ return {t:"passiveSummonEffectDraw"}; }],
+    [/^両者の墓地のカードすべてをそれぞれの山札に戻し、それぞれの山札をシャッフルする$/,
+      function(){ return {t:"bothGraveToDeckShuffle"}; }],
+    [new RegExp("^墓地の" + TRIBE + "1枚を選び、魔力を0にし、火力\\+(\\d+)して手札に移動する$"),
+      function(m){ return {t:"graveToHandTribeCostZero", tribe:m[1], atk:+m[2]}; }],
+    [new RegExp("^自分の" + TRIBE + "が蘇生したら、そのカードの火力\\+(\\d+)$"),
+      function(m){ return {t:"passiveReviveTribeAtkUp", tribe:m[1], n:+m[2]}; }],
+    /* 寄生虫：「自分の戦場のカード全て」は戦場1枚だけでは追加効果
+       「破壊（待機）」が働かないため、自分の場のカードすべて
+       （待機＋戦場、このカード自身を含む）に付与すると解釈する */
+    [/^(?:戦場|場)のカード(?:全て|すべて)に「破壊（待機）：破壊されたあと、その場所に『寄生虫』を置く。」の効果を追加する$/,
+      function(){ return {t:"grantParasiteSpawnOwnField"}; }],
+    /* ---- 今回追加された6種の効果 ---- */
+    [/^山札の魔力(\d+)のカード1枚を選び、待機に召喚する$/,
+      function(m){ return {t:"summonDeckChoose", exactCost:+m[1]}; }],
+    [/^自分の〈スライム〉が合体したら、勾玉\+(\d+)、(\d+)枚ドローする$/,
+      function(m){ return {t:"passiveSlimeMergeReward",
+        magatama:+m[1], draw:+m[2]}; }],
