@@ -1,0 +1,994 @@
+erInst.victoryFiredSerial = G.turnSerial;
+    renderBattle();
+    if(fireTrigger(winnerP, winnerInst, "勝利", "戦場", {inCombat:true})){
+      renderBattle(); await sleep(750); G.fx = {};
+    }
+    afterVictoryIndex = G.destroyedThisTurn.length;
+    if(zoneOf(winnerP, winnerInst) !== "戦場") G.combatVictory = null;
+    if(token !== gameToken || G.over) return;
+  }
+  /* 敗北：戦闘で体力が0になった時、破壊される直前に、勝利の
+     あとに解決する。勝利の効果で既に場を離れたカードには発動
+     しない。 */
+  if(loserDefeated && zoneOf(loserP, loserInst) === "戦場" &&
+     isDefeated(loserInst)){
+    if(fireTrigger(loserP, loserInst, "敗北", "戦場",
+         {attacker:winnerInst, defender:loserInst, inCombat:true})){
+      renderBattle(); await sleep(750); G.fx = {};
+    }
+    if(token !== gameToken || G.over) return;
+  }
+  if(winnerDefeatedAtBattleEnd &&
+     zoneOf(winnerP, winnerInst) === "戦場" && isDefeated(winnerInst)){
+    if(fireTrigger(winnerP, winnerInst, "敗北", "戦場",
+         {attacker:loserInst, defender:winnerInst, inCombat:true})){
+      renderBattle(); await sleep(750); G.fx = {};
+    }
+    if(token !== gameToken || G.over) return;
+  }
+  /* 破壊判定は勝利・敗北の効果の後：『ミストスライム』のように敗北の
+     効果で回復して体力が0より大きくなったカードは破壊されず戦場に
+     残り、バトル敗北補償も付かない。体力が0以下のままなら通常どおり
+     破壊される。『影武者』が身代わりになった場合も、戦場のカード
+     自体は破壊されていない。 */
+  if(zoneOf(loserP, loserInst) === "戦場" && isDefeated(loserInst)){
+    destroyInst(loserP, loserInst, {destroyer:winnerP});
+    renderBattle(); await sleep(650); G.fx = {};
+  }
+  if(token !== gameToken || G.over) return;
+  if(zoneOf(winnerP, winnerInst) === "戦場" && isDefeated(winnerInst)){
+    destroyInst(winnerP, winnerInst, {destroyer:loserP});
+    renderBattle(); await sleep(650); G.fx = {};
+  }
+  if(token !== gameToken || G.over) return;
+  if(zoneOf(winnerP, winnerInst) !== "戦場") G.combatVictory = null;
+  /* 補償の対象は、戦闘中に戦場で破壊された側。破壊のあと『骸骨兵』
+     『スケルトン』『亡霊騎士』が蘇生したり『猫又』が手札に戻ったり
+     しても、破壊された事実は変わらないので対象に含める。勝った側は、
+     『狂犬』『火だるま』のように勝利の効果で自壊した場合だけ除く
+     （勝利の効果の前後に破壊された分は対象に含める）。 */
+  var destroyedPlayers = [];
+  if(destroyedInCombat(loserP, loserInst, combatStartIndex))
+    destroyedPlayers.push(loserP);
+  var winnerDestroyedOutsideVictory =
+    destroyedInCombat(winnerP, winnerInst, combatStartIndex) &&
+    (destroyedInCombat(winnerP, winnerInst, afterVictoryIndex) ||
+     G.destroyedThisTurn.slice(combatStartIndex, beforeVictoryIndex)
+       .some(function(d){
+         return d.owner === winnerP && d.inst === winnerInst &&
+           d.zone === "戦場";
+       }));
+  if(winnerDestroyedOutsideVictory &&
+     destroyedPlayers.indexOf(winnerP) < 0)
+    destroyedPlayers.push(winnerP);
+  await grantBattleDefeatMagatama(destroyedPlayers, magatamaBefore);
+  renderBattle();
+}
+function potentialAttackDamage(attackerSide, atkInst, defSide, defInst){
+  var dmg = effAtk(atkInst);
+  var card = cardOf(atkInst);
+  if(card.noDmgVs === cardOf(defInst).tribe) dmg = 0;
+  else {
+    if(card.dmgDoubleVs === cardOf(defInst).tribe) dmg *= 2;
+    if(card.dmgPlusVs && card.dmgPlusVs.tribe === cardOf(defInst).tribe)
+      dmg += card.dmgPlusVs.n;
+  }
+  if(zoneOf(defSide, defInst) === "待機" &&
+     hasPassiveOp(attackerSide, atkInst, "passiveBenchDamageDouble")) dmg *= 2;
+  passiveSources(attackerSide, "passiveColorDamagePlus").forEach(function(s){
+    if(colorMatches(attackerSide, atkInst, s.op.color)) dmg += s.op.n;
+  });
+  if(damageProtector(defSide, defInst)) return 0;
+  return Math.max(0, dmg - damageReduction(defSide, defInst));
+}
+/* 戻り値は、行動している側が戦闘に勝利したかどうか：相手の戦場
+   カードを戦闘中に破壊し、自分の戦場カードが破壊されずに戦場に
+   残った場合だけ true。戦闘が起きても、両者攻撃できない・火力0
+   同士・相打ち・自壊・相手が敗北効果で生き残る場合は false で、
+   終了フェーズには進まない。相手が敗北効果で手札に戻る／消滅
+   する場合や攻撃の効果で戦場を離れる場合は false だが、相手の
+   戦場が空なら proceedAfterPrep が空戦場の勝利として扱い、勝利の
+   効果（未発動の場合）を解決してから終了フェーズへ進む。破壊の
+   判定は現在の盤面ではなく戦闘中の破壊履歴で行うので、敗北して
+   蘇生した『骸骨兵』が戦場にいても勝利にはならない。 */
+async function combatLoop(token){
+  var turnPlayer = G.current;
+  var ownFieldAtStart = G.players[turnPlayer].field;
+  var oppFieldAtStart = G.players[opp(turnPlayer)].field;
+  var combatStartIndex = G.destroyedThisTurn.length;
+  var attackerSide = G.current;
+  /* 先攻は必ず先に、後攻は必ず後に攻撃する（両方同じなら攻撃側が先） */
+  var curField = G.players[G.current].field, oppField = G.players[opp(G.current)].field;
+  function strikeRank(inst){
+    var c = cardOf(inst);
+    if(inst.grantedFirst) return 0;
+    if(inst.grantedLast) return 2;
+    if(c.firstStrike) return 0;
+    /* ルビー：待機にいる間、自分の戦場の赤カードに「先攻」を付与する */
+    var owner = ownerOf(inst);
+    if(owner >= 0 && !darkActive() && G.players[owner].bench.some(function(x){
+      return !x.faceDown && cardOf(x).effects.some(function(e){
+        return e.trig === "常時" && e.ops && e.ops.some(function(op){
+          return op.t === "passiveGrantFirstStrike" &&
+            colorMatches(owner, inst, op.color);
+        });
+      });
+    })) return 0;
+    return c.lastStrike ? 2 : 1;
+  }
+  if(curField && oppField && strikeRank(oppField) < strikeRank(curField))
+    attackerSide = opp(G.current);
+  var safety = 0, skips = 0;
+  G.inCombat = true;
+  try{
+    while(G.players[YOU].field && G.players[CPU].field && safety++ < 80){
+      if(token !== gameToken || G.over) return false;
+      var atkInst = G.players[attackerSide].field;
+      var defSide = opp(attackerSide);
+      var defInst = G.players[defSide].field;
+      if(atkInst.cannotSerial === G.turnSerial ||
+         (G.noAttackSerial && G.noAttackSerial[attackerSide] === G.turnSerial)){
+        showEffectToast("「" + cardOf(atkInst).name + "」はこのターン攻撃できない");
+        renderBattle();
+        await sleep(700);
+        if(++skips >= 2) break;
+        attackerSide = defSide;
+        continue;
+      }
+      skips = 0;
+      G.fx = {};
+      G.fx[atkInst.uid] = attackerSide===YOU ? "lunge-left" : "lunge-right";
+      setAttackFx(atkInst.uid, {uid:defInst.uid}, "攻撃！");
+      playSe("attack");
+      renderBattle();
+      await sleep(560);
+      if(token !== gameToken) return false;
+      if(fireTrigger(attackerSide, atkInst, "攻撃", "戦場",
+           {attacker:atkInst, defender:defInst, inCombat:true})){
+        renderBattle(); await sleep(750); G.fx = {};
+        if(token !== gameToken || G.over) return false;
+        if(zoneOf(defSide, defInst) !== "戦場" || isDefeated(defInst)){
+          await defeatSequence(defSide, defInst, attackerSide, atkInst, token,
+              combatStartIndex);
+          break;
+        }
+        if(zoneOf(attackerSide, atkInst) !== "戦場" || isDefeated(atkInst)){
+          await defeatSequence(attackerSide, atkInst, defSide, defInst, token,
+              combatStartIndex);
+          break;
+        }
+      }
+      G.fx = {};
+      G.fx[atkInst.uid] = attackerSide===YOU ? "lunge-left" : "lunge-right";
+      damageInst(defSide, defInst, effAtk(atkInst), {
+        destroyer:attackerSide, sourceUid:atkInst.uid,
+        sourceInst:atkInst, sourceOwner:attackerSide,
+        attacker:atkInst, defender:defInst,
+        isAttack:true, inCombat:true, label:"攻撃！"
+      });
+      renderBattle();
+      await sleep(780);
+      G.fx = {};
+      if(token !== gameToken || G.over) return false;
+      thornsDamage(defSide, defInst, attackerSide, atkInst);
+      if(zoneOf(defSide, defInst) !== "戦場" || isDefeated(defInst)){
+        await defeatSequence(defSide, defInst, attackerSide, atkInst, token,
+              combatStartIndex);
+        break;
+      }
+      if(zoneOf(attackerSide, atkInst) !== "戦場" || isDefeated(atkInst)){
+        await defeatSequence(attackerSide, atkInst, defSide, defInst, token,
+              combatStartIndex);
+        break;
+      }
+      if(potentialAttackDamage(attackerSide, atkInst, defSide, defInst) === 0 &&
+         potentialAttackDamage(defSide, defInst, attackerSide, atkInst) === 0)
+        break;
+      renderBattle();
+      attackerSide = defSide;
+    }
+  } finally {
+    G.inCombat = false;
+    G.fx = {};
+    if(G && !G.over) renderBattle();
+  }
+  if(!G || G.over || token !== gameToken) return false;
+  var ownFieldNow = G.players[turnPlayer].field;
+  return !!ownFieldAtStart && !!oppFieldAtStart && !!ownFieldNow &&
+    !isDefeated(ownFieldNow) &&
+    destroyedInCombat(opp(turnPlayer), oppFieldAtStart, combatStartIndex) &&
+    !destroyedInCombat(turnPlayer, ownFieldAtStart, combatStartIndex);
+}
+
+function endPhase(token){
+  if(!G || G.over || token !== gameToken) return;
+  var field = G.players[G.current].field;
+  if(!field || field.cannotSerial === G.turnSerial ||
+     (G.noAttackSerial && G.noAttackSerial[G.current] === G.turnSerial)){
+    if(field) showEffectToast("「" + cardOf(field).name + "」はこのターン攻撃できない");
+    finishTurn(token);
+    return;
+  }
+  G.phase = "end";
+  G.endTargetMode = false;
+  renderBattle();
+  if(battleMode === "single" && G.current === CPU) setTimeout(function(){ cpuEndChoice(token); }, 900);
+}
+/* 終了フェーズの攻撃：対象（ライフ／待機カード）を矢印で示してから当てる */
+async function applyEndChoice(choice, targetUid, token){
+  if(!G || G.over || token !== gameToken || G.phase !== "end") return;
+  var p = G.current, o = opp(p);
+  var field = G.players[p].field;
+  if(!field || field.cannotSerial === G.turnSerial ||
+     (G.noAttackSerial && G.noAttackSerial[p] === G.turnSerial)) return;
+  if(choice === "life"){
+    G.phase = "done";
+    G.endTargetMode = false;
+    G.fx = {};
+    G.fx[field.uid] = p === YOU ? "lunge-up" : "lunge-down";
+    setAttackFx(field.uid, {kind:"life", player:o}, "ライフ攻撃！");
+    playSe("attack");
+    renderBattle();
+    await sleep(580);
+    if(token !== gameToken || !G || G.over) return;
+    if(fireTrigger(p, field, "攻撃", "戦場", {attacker:field, defender:null})){
+      renderBattle(); await sleep(750); G.fx = {};
+      if(token !== gameToken || !G || G.over) return;
+      if(zoneOf(p, field) !== "戦場"){ finishTurn(token); return; }
+    }
+    var cupMsg = loseLife(o, 1);
+    playSe("life");
+    if(cupMsg) showEffectToast(cupMsg);
+    setAttackFx(field.uid, {kind:"life", player:o}, "ライフ攻撃！", true);
+    renderBattle();
+    await sleep(800);
+    G.fx = {};
+    if(token !== gameToken || !G) return;
+    checkLife(o);
+    if(G.over) return;
+  } else {
+    var inst = G.players[o].bench.find(function(x){ return x.uid===targetUid; });
+    if(!inst || cardOf(field).noBenchAttack ||
+       G.players[p].magatama < END_BENCH_DAMAGE_COST) return;
+    /* 盾：攻撃対象に選ばれた待機のカードのダメージだけを代わりに
+       盾が受ける（攻撃対象の被弾・攻撃の効果・棘は攻撃された
+       カード基準。全体・ランダム・効果のダメージは肩代わりしない） */
+    var shield = darkActive() ? null : G.players[o].bench.find(function(x){
+      return cardOf(x).shield && !x.faceDown;
+    });
+    var redirected = !!(shield && shield !== inst);
+    var damageTarget = redirected ? shield : inst;
+    G.phase = "done";
+    G.endTargetMode = false;
+    G.players[p].magatama -= END_BENCH_DAMAGE_COST;
+    G.fx = {};
+    G.fx[field.uid] = p === YOU ? "lunge-up" : "lunge-down";
+    setAttackFx(field.uid, {uid:damageTarget.uid},
+      redirected ? "盾が受ける！" : "待機攻撃！");
+    playSe("attack");
+    renderBattle();
+    await sleep(580);
+    if(token !== gameToken || !G || G.over) return;
+    if(fireTrigger(p, field, "攻撃", "戦場",
+         {attacker:field, defender:inst})){
+      renderBattle(); await sleep(750); G.fx = {};
+      if(token !== gameToken || !G || G.over) return;
+      if(zoneOf(p, field) !== "戦場" || zoneOf(o, inst) !== "待機"){
+        finishTurn(token); return;
+      }
+    }
+    /* 攻撃の効果で盾が場を離れていたら、攻撃されたカードが受ける */
+    shield = darkActive() ? null : G.players[o].bench.find(function(x){
+      return cardOf(x).shield && !x.faceDown;
+    });
+    redirected = !!(shield && shield !== inst);
+    damageTarget = redirected ? shield : inst;
+    damageInst(o, damageTarget, effAtk(field), {
+      destroyer:p, sourceUid:field.uid, sourceInst:field, sourceOwner:p,
+      attacker:field, defender:damageTarget, isAttack:true,
+      label:redirected ? "盾が受ける！" : "待機攻撃！"
+    });
+    /* 盾が肩代わりしても、攻撃対象の被弾は発動する */
+    if(redirected && zoneOf(o, inst) === "待機")
+      fireTrigger(o, inst, "被弾", "待機", {
+        attacker:field, defender:inst, dmg:effAtk(field),
+        sourceOwner:p, isAttack:true
+      });
+    thornsDamage(o, inst, p, field);
+    if(redirected)
+      showEffectToast("「盾」の効果で、代わりに「盾」がダメージを受けた");
+    renderBattle();
+    await sleep(820);
+    G.fx = {};
+    if(token !== gameToken || !G || G.over) return;
+  }
+  finishTurn(token);
+}
+
+/* ================= CPU ================= */
+function duelOutcome(mine, theirs){
+  var myHp = mine.hp, theirHp = theirs.hp;
+  if(mine.atk === 0 && theirs.atk === 0) return {win:false, myHpLeft:myHp, theirHpLeft:theirHp};
+  for(var i=0;i<100;i++){
+    theirHp -= mine.atk;
+    if(theirHp <= 0) return {win:true, myHpLeft:myHp, theirHpLeft:0};
+    myHp -= theirs.atk;
+    if(myHp <= 0) return {win:false, myHpLeft:0, theirHpLeft:theirHp};
+  }
+  return {win:false, myHpLeft:myHp, theirHpLeft:theirHp};
+}
+function deployUseful(card){
+  var enemy = G.players[YOU];
+  if(isSpell(card)) return isCastableSpell(card);
+  /* オブジェクトは出陣できない（待機で使う。魔力は召喚時に払う） */
+  if(isObject(card)) return false;
+  var allOps = [];
+  card.effects.forEach(function(e){ if(e.ops) allOps = allOps.concat(e.ops); });
+  if(!allOps.length) return true;
+  var needsField = allOps.every(function(op){
+    return op.t === "dmgOppField" || op.t === "debuffOppField" ||
+      op.t === "cannotOppField" || op.t === "destroyOppField" ||
+      op.t === "grantStrikeOppField" || op.t === "dmgOppFieldPerGrave" ||
+      op.t === "grantEndDestroyOppField";
+  });
+  if(needsField && !enemy.field) return false;
+  var needsBench = allOps.every(function(op){
+    return op.t === "dmgOppBenchOne" || op.t === "dmgOppBenchAll" ||
+           op.t === "destroyOppBenchOne" || op.t === "returnOppBenchOne" ||
+           op.t === "returnOppBenchAll" || op.t === "dmgOppBenchChoose";
+  });
+  if(needsBench && enemy.bench.length === 0) return false;
+  return true;
+}
+/* CPUがスペルを詠唱するかどうか：効果の対象・条件が揃っているときだけ */
+function castUseful(card){
+  var pl = G.players[CPU], enemy = G.players[YOU];
+  var ops = [];
+  card.effects.forEach(function(e){
+    if(e.trig === "詠唱" && e.ops) ops = ops.concat(e.ops);
+  });
+  if(!ops.length) return false;
+  return ops.every(function(op){
+    switch(op.t){
+      case "copyBenchToHand":
+        return pl.bench.some(function(x){ return cardOf(x).cost <= op.maxCost; });
+      case "balanceMagatama":
+        return enemy.magatama >= pl.magatama + 2;
+      case "returnOppBenchOne": case "returnOppBenchAll":
+        return enemy.bench.length > 0;
+      case "healAllyOne": case "healAllyAll":
+        return pl.bench.concat(pl.field ? [pl.field] : [])
+          .some(function(x){ return x.hp < maxHpOf(x); });
+      case "faceDownSummon":
+        return pl.bench.length < BENCH_MAX &&
+          pl.hand.some(function(x){ return !isSpell(cardOf(x)); });
+      case "benchMoveSelf":
+        /* 移動（待機）の効果を持つ待機のカードがいるときだけ */
+        return pl.bench.some(function(x){
+          return !x.faceDown && cardOf(x).effects.some(function(e){
+            return e.trig === "移動" &&
+              (!e.pos || e.pos === "待機" || e.pos === "場" ||
+               e.pos.split("、").indexOf("待機") >= 0);
+          });
+        });
+      case "resummonBench":
+        /* フライト：召喚／移動（待機）の効果を持つ待機のカードが
+           いるときだけ（てるてる坊主の2ドロー等） */
+        return pl.bench.some(function(x){
+          return !x.faceDown && cardOf(x).effects.some(function(e){
+            return e.trig === "召喚" ||
+              (e.trig === "移動" &&
+               (!e.pos || e.pos === "待機" || e.pos === "場" ||
+                e.pos.split("、").indexOf("待機") >= 0));
+          });
+        });
+      case "destroyHandAllDraw":
+        /* 忘却：手札（このスペル以外）が2枚以上あるときだけ */
+        return pl.hand.length >= 3;
+      case "destroyHandChooseDraw":
+        /* 転生：壊す手札（このスペル以外）が2枚以上あるときだけ */
+        return pl.hand.length >= 3;
+      case "drugBuff":
+        /* 薬物投与：自分の場にオブジェクト以外のカードがいるときだけ */
+        return fieldInsts(CPU).some(function(x){
+          return !isObject(cardOf(x));
+        });
+      case "shootingStar": return pl.bench.length === 3;
+      case "barrierBenchOne": case "copyBenchAllToHand":
+        return pl.bench.length > 0;
+      case "sacrificeFieldMagatama":
+        return !!pl.field && (cpuHasDestroyBenefit(cardOf(pl.field)) ||
+          pl.field.hp <= 2 || cardOf(pl.field).cost >= 5 ||
+          pl.magatama <= 2);
+      case "sacrificeFieldBuffByAtk":
+        /* 生贄：待機に強化先があり、破壊時効果持ちか火力が高い
+           戦場がいるときだけ */
+        return !!pl.field && pl.bench.some(function(x){
+          return !isObject(cardOf(x));
+        }) && (cpuHasDestroyBenefit(cardOf(pl.field)) ||
+          effAtk(pl.field) >= 3);
+      case "graveToHand":
+        return pl.grave.length > 0;
+      case "dmgOwnBenchAll": case "dmgOwnBenchNonColor":
+        return pl.bench.some(function(x){
+          return cpuHasDestroyBenefit(cardOf(x)) ||
+            cpuHasHitBenefit(cardOf(x));
+        }) || enemy.bench.length > 0;
+      case "dmgAllBenchBoth": case "dmgAllFieldBenchBoth":
+        return enemy.bench.length > 0 || !!enemy.field;
+      case "swapOwnBenchField": return !!pl.field && pl.bench.length > 0;
+      case "returnOppBenchHpAtMost":
+        return enemy.bench.some(function(x){ return x.hp <= op.n; });
+      case "returnOppBenchOne": case "dmgOppBenchChoose":
+      case "destroyOppBenchOne":
+        return enemy.bench.length > 0;
+      case "healAllyOne":
+        return fieldInsts(CPU).some(function(x){ return x.hp < maxHpOf(x); });
+      case "hpUpFieldTribeOne":
+        return fieldInsts(CPU).some(function(x){
+          return cardOf(x).tribe === op.tribe;
+        });
+      case "destroyAllFieldHpAtLeast":
+        return allFieldPairs().some(function(pair){
+          return pair.inst.hp >= op.n;
+        });
+      case "dmgAllNonColor":
+        return allFieldPairs().some(function(pair){
+          return pair.owner === YOU &&
+            !colorMatches(pair.owner, pair.inst, op.color);
+        });
+      case "dmgAllNonTribeRandom":
+        return allFieldPairs().some(function(pair){
+          return pair.owner === YOU && cardOf(pair.inst).tribe !== op.tribe;
+        });
+      case "chanceLife": return pl.life > 1;
+      case "life":
+        if(op.n > 0) return true;
+        if(pl.life <= 1) return false;
+        /* 血の契約：血の杯が手札にあって先に置ける間は温存する
+           （血の杯を置いてから使えば勾玉+9になる） */
+        return !pl.hand.some(function(x){
+          return cpuAllOps(cardOf(x)).some(function(o2){
+            return o2.t === "passiveLifeLossMagatama";
+          }) && pl.bench.length < BENCH_MAX &&
+            pl.magatama >= summonCostOf(cardOf(x), CPU, x);
+        });
+      case "darkBench": return enemy.bench.length > 0;
+      case "summonDeckChoose":
+        return pl.bench.length < BENCH_MAX && pl.deck.some(function(x){
+          return !isSpell(cardOf(x)) &&
+            (op.exactCost != null ? cardOf(x).cost === op.exactCost
+                                  : cardOf(x).cost <= op.maxCost);
+        });
+      case "sacrificeBenchMagatama":
+        /* 影の契約：破壊時効果持ちか魔力の高い待機がいるときだけ */
+        return pl.bench.some(function(x){
+          return cpuHasDestroyBenefit(cardOf(x)) ||
+            effCost(cardOf(x), CPU, x) >= 4;
+        });
+      case "graveRandomToHand":
+        return pl.grave.length > 0;
+      case "requiem":
+        return pl.grave.length > 0;
+      case "bothGraveToDeckShuffle":
+        /* 逆流：自分の墓地が貯まっているか、山札が残り少ないときだけ */
+        return pl.grave.length >= 3 ||
+          (pl.grave.length > 0 && pl.deck.length <= 5);
+      case "magatama": return pl.magatama <= MAGATAMA_MAX - op.n;
+      default: return true;
+    }
+  });
+}
+/* ================= CPUシナジー評価 =================
+   単体性能（cardValue）だけでなく、場・手札・墓地・相手の場との
+   組み合わせで評価する。mode は "summon"（手札→待機）/
+   "deploy"（待機→戦場）/ "cast"（スペル詠唱）。
+   例：合体先がいる時のスライム、種族バフ下の種族メンバー、
+   墓地が貯まってからの墓地参照、傷ついた味方がいる時の回復、
+   破壊時効果と自壊手段の組み合わせ、勾玉稼ぎの先出し。 */
+function cpuAllOps(card){
+  var ops = [];
+  card.effects.forEach(function(e){ if(e.ops) ops = ops.concat(e.ops); });
+  return ops;
+}
+function cpuHasDestroyBenefit(card){
+  return card.effects.some(function(e){
+    return e.trig === "破壊" || e.trig === "敗北";
+  });
+}
+function cpuHasHitBenefit(card){
+  return card.effects.some(function(e){ return e.trig === "被弾"; });
+}
+/* そのカードが場に残ることで味方を支える度合い（相手待機を
+   狙う時・自分の待機を壊す時に「残したいカード」として使う）。
+   破壊時効果持ちは壊すと相手が得をするので差し引く。 */
+function supportValueOf(card){
+  var v = 0;
+  card.effects.forEach(function(e){
+    if(e.trig === "常時" || e.trig === "開始" || e.trig === "終了") v += 2.5;
+    (e.ops || []).forEach(function(op){
+      if(/^passive/.test(op.t)) v += 2.5;
+      else if(/^(buff|hpUp|heal).*(Tribe|Color|BenchAll|AllyAll)/.test(op.t)) v += 2.5;
+      else if(op.t === "magatama" || op.t === "draw" ||
+              op.t === "chanceMagatama" || op.t === "magatamaPerBench" ||
+              op.t === "magatamaDrawPerBenchTribe") v += 2;
+      /* やわらかい核・血の杯・墓地の門・守護の像・音叉・骨の玉座は
+         デッキの核なので、残す価値・壊す価値を高く見る */
+      if(op.t === "passiveSlimeMergeReward" ||
+         op.t === "passiveLifeLossMagatama" ||
+         op.t === "passiveOwnDestroyedOldestGrave" ||
+         op.t === "passiveBenchTribeUntargetable" ||
+         op.t === "passiveSummonEffectDraw" ||
+         op.t === "passiveReviveTribeAtkUp") v += 2.5;
+    });
+  });
+  if(cpuHasDestroyBenefit(card)) v -= 3.5;
+  return v;
+}
+function synergyScore(inst, mode){
+  if(!G || !inst) return 0;
+  var card = cardOf(inst), pl = G.players[CPU], enemy = G.players[YOU];
+  var allies = fieldInsts(CPU).filter(function(x){
+    return x !== inst && !x.faceDown;
+  });
+  var benchAllies = pl.bench.filter(function(x){
+    return x !== inst && !x.faceDown;
+  });
+  var handOthers = pl.hand.filter(function(x){ return x !== inst; });
+  var grave = pl.grave, score = 0;
+  function tribeAllies(tribe){
+    return allies.filter(function(x){ return cardOf(x).tribe === tribe; }).length;
+  }
+  function tribeHand(tribe){
+    return handOthers.filter(function(x){ return cardOf(x).tribe === tribe; }).length;
+  }
+  function colorAllies(color){
+    return allies.filter(function(x){
+      return cardOf(x).color === color || cardOf(x).allColors;
+    }).length;
+  }
+  var damagedMissing = allies.reduce(function(sum, x){
+    return sum + Math.max(0, maxHpOf(x) - x.hp);
+  }, 0);
+  var damagedCount = allies.filter(function(x){
+    return x.hp < maxHpOf(x);
+  }).length;
+
+  /* --- コンボの順序：キーカードが手札にあって先に置ける間は、
+     その恩恵を受けるカードを後回しにする（やわらかい核→合体、
+     血の杯→ライフ支払い、墓地の門→破壊時効果持ち、音叉→召喚効果、
+     守護の像→オブジェクト） --- */
+  function keyInHand(opType){
+    return pl.bench.length < BENCH_MAX && handOthers.some(function(x){
+      return cpuAllOps(cardOf(x)).some(function(o2){
+        return o2.t === opType;
+      }) && pl.magatama >= summonCostOf(cardOf(x), CPU, x);
+    });
+  }
+  var myOps = cpuAllOps(card);
+  if(mode === "summon" && card.name === "スライム" &&
+     keyInHand("passiveSlimeMergeReward")) score -= 7;
+  if(mode === "summon" &&
+     card.effects.some(function(e){ return e.trig === "召喚"; }) &&
+     !myOps.some(function(o2){
+       return o2.t === "passiveSummonEffectDraw";
+     }) && keyInHand("passiveSummonEffectDraw")) score -= 5;
+  if(mode === "summon" && cpuHasDestroyBenefit(card) &&
+     !myOps.some(function(o2){
+       return o2.t === "passiveOwnDestroyedOldestGrave";
+     }) && keyInHand("passiveOwnDestroyedOldestGrave")) score -= 4;
+  if(((mode === "cast" && myOps.some(function(o2){
+        return o2.t === "life" && o2.n < 0;
+      })) ||
+      (mode === "deploy" && myOps.some(function(o2){
+        return o2.t === "lifeCostFullHeal" ||
+          o2.t === "lifeCostMaxHpUp";
+      }))) && keyInHand("passiveLifeLossMagatama")) score -= 5;
+  if(mode === "summon" && isObject(card) &&
+     !myOps.some(function(o2){
+       return o2.t === "passiveBenchTribeUntargetable";
+     }) && keyInHand("passiveBenchTribeUntargetable")) score -= 3;
+
+  /* --- 味方から受ける支援（種族・属性バフの下で出す） --- */
+  allies.forEach(function(ally){
+    cpuAllOps(cardOf(ally)).forEach(function(op){
+      var n = op.n || 1;
+      if(op.t === "passiveTribeAtkUp" && op.tribe === card.tribe)
+        score += (mode === "deploy" ? 2.6 : 1.8) * n;
+      else if((op.t === "passiveTribeUntargetable" ||
+               op.t === "passiveTribeDmgReduce" ||
+               op.t === "passiveNoDmgBenchTribe" ||
+               op.t === "passiveThornsTribe" ||
+               op.t === "passiveDamageRedirectTribe") &&
+              op.tribe === card.tribe)
+        score += 2;
+      else if((op.t === "passiveColorAtkUp" ||
+               op.t === "passiveColorDamagePlus" ||
+               op.t === "passiveColorDamageReduce") &&
+              (card.color === op.color || card.allColors))
+        score += 2 * n;
+      else if(op.t === "passiveGrantFirstStrike" &&
+              (card.color === op.color || card.allColors))
+        score += mode === "deploy" ? 3 : 1.5;
+      else if(op.t === "passiveBenchDamageReduce" && mode === "summon")
+        score += 1.2 * n;
+      else if(op.t === "passiveSummonCostReduce" && mode === "summon" &&
+              (!op.color || card.color === op.color || card.allColors))
+        score += 1.5 * n;
+      else if(op.t === "passiveCampfire" && card.color !== "colorless")
+        score += 1.8;
+      else if(op.t === "passiveSubstituteFieldTribe" &&
+              op.tribe === card.tribe)
+        score += mode === "deploy" ? 3.5 : 1.5;
+      else if(op.t === "passiveSummonEffectDraw" &&
+              card.effects.some(function(e){ return e.trig === "召喚"; }))
+        score += mode === "summon" ? 3 : 0.5;
+      else if(op.t === "passiveReviveTribeAtkUp" &&
+              op.tribe === card.tribe)
+        score += 1;
+      else if(op.t === "passiveBenchTribeUntargetable" &&
+              op.tribe === card.tribe)
+        score += mode === "summon" ? 2.5 : 0.5;
+      else if(op.t === "passiveSlimeMergeReward" &&
+              card.name === "スライム")
+        score += mode === "summon" ? 4 : 0.5;
+      else if(op.t === "passiveLifeLossMagatama" &&
+              cpuAllOps(card).some(function(o2){
+                return (o2.t === "life" && o2.n < 0) ||
+                  o2.t === "lifeCostFullHeal" ||
+                  o2.t === "lifeCostMaxHpUp";
+              }))
+        score += 3.5;
+      else if(op.t === "passiveOwnFieldTribeDestroyedMagatama" &&
+              op.tribe === card.tribe)
+        score += 1.5;
+      else if(op.t === "passiveOwnDestroyedOldestGrave" &&
+              cpuHasDestroyBenefit(card))
+        score += 3;
+    });
+  });
+  /* 種族・属性のまとまり（支援カードが手札にいても少し評価） */
+  if(!isSpell(card) && !isObject(card)){
+    score += tribeAllies(card.tribe) * 0.9 + tribeHand(card.tribe) * 0.45;
+    if(card.color !== "colorless") score += colorAllies(card.color) * 0.35;
+  }
+  /* オブジェクトはポルターガイスト等の枚数参照と組む */
+  if(isObject(card)){
+    var objectPayoff = allies.concat(handOthers).some(function(x){
+      return cpuAllOps(cardOf(x)).some(function(op){
+        return op.t === "buffSelfPerBenchObject";
+      });
+    });
+    if(objectPayoff) score += 4;
+  }
+  /* 破壊時効果持ちは自壊・全体ダメージ手段と組む */
+  if(cpuHasDestroyBenefit(card)){
+    var selfDestroy = allies.concat(handOthers).some(function(x){
+      return cpuAllOps(cardOf(x)).some(function(op){
+        return op.t === "dmgOwnBenchAll" || op.t === "dmgAllBenchBoth" ||
+          op.t === "dmgAllFieldBenchBoth" ||
+          op.t === "sacrificeFieldMagatama" ||
+          op.t === "sacrificeBenchMagatama" ||
+          op.t === "destroyOwnBenchBuffByAtk" ||
+          op.t === "dmgOwnBenchNonColor";
+      });
+    });
+    if(selfDestroy) score += 3;
+    if(mode === "deploy") score += 1.5; /* 負けても得をする */
+  }
+
+  /* --- 自分の効果が今の盤面でどれだけ活きるか --- */
+  card.effects.forEach(function(e){
+    if(mode === "deploy" && (e.trig === "召喚" || e.trig === "詠唱")) return;
+    if(mode === "summon" && (e.trig === "出陣" || e.trig === "詠唱" ||
+        e.trig === "攻撃" || e.trig === "勝利")) return;
+    if(mode === "cast" && e.trig !== "詠唱") return;
+    /* 待機で働く常時支援は、出陣すると消える */
+    var benchPassive = e.trig === "常時" && e.pos === "待機";
+    (e.ops || []).forEach(function(op){
+      var n = op.n || 1;
+      switch(op.t){
+        case "slimeMerge": {
+          var targets = allies.filter(function(x){
+            return cardOf(x).name.indexOf("スライム") >= 0;
+          });
+          if(targets.length){
+            var best = targets.slice().sort(function(a, b){
+              return effAtk(b) + b.hp - effAtk(a) - a.hp;
+            })[0];
+            score += 9 + effAtk(best) * 0.8 + Math.max(0, best.hp) * 0.4;
+          } else score -= 4;
+          break;
+        }
+        case "freeBenchTribe": {
+          var inHand = handOthers.filter(function(x){
+            return cardOf(x).tribe === op.tribe && !isSpell(cardOf(x));
+          });
+          score += inHand.length
+            ? 6 + Math.max.apply(null, inHand.map(function(x){
+                return cardValue(cardOf(x)) * 0.25;
+              }))
+            : -6;
+          break;
+        }
+        case "deployBenchTribeFree":
+          score += benchAllies.some(function(x){
+            return cardOf(x).tribe === op.tribe;
+          }) ? 7 : -5;
+          break;
+        case "graveToBench": case "graveToHand":
+        case "graveRandomToHand": case "bothGraveToHandChoose":
+        case "swapBenchGrave": case "requiem":
+          score += grave.length ? 2 + Math.min(grave.length, 4) * 1.4 : -6;
+          break;
+        case "graveToBenchTribe": case "graveToHandTribe":
+        case "graveToHandTribeCostZero":
+          score += grave.some(function(x){
+            return cardOf(x).tribe === op.tribe;
+          }) ? 7 : -6;
+          break;
+        case "swapGraveHand":
+          score += grave.length >= 2 && handOthers.length <= 2 ? 6
+            : grave.length ? 1 : -6;
+          break;
+        case "maxHpUpPerGraveName": case "hpUpPerGraveName": {
+          var named = grave.filter(function(x){
+            return cardOf(x).name === op.name;
+          }).length;
+          score += named ? named * 2.2 : -4;
+          break;
+        }
+        case "dmgOppFieldPerGrave":
+          score += enemy.field ? Math.min(grave.length, 5) * 1.2 : -4;
+          break;
+        case "healAllyOne": case "healBenchOne": case "healBenchRandom":
+          score += damagedMissing
+            ? 2 + Math.min(damagedMissing, n) * 1.6 : -6;
+          break;
+        case "healAllyAll": case "healBenchAll":
+          score += damagedCount ? damagedCount * 2 + damagedMissing * 0.5 : -5;
+          break;
+        case "healTribeAll": case "healBothTribe": {
+          var hurtTribe = allies.filter(function(x){
+            return cardOf(x).tribe === op.tribe && x.hp < maxHpOf(x);
+          }).length;
+          score += hurtTribe ? hurtTribe * 2.2 : -3;
+          break;
+        }
+        case "magatama": case "chanceMagatama":
+          score += n * (pl.magatama <= 3 ? 2.2
+            : pl.magatama >= 8 ? 0.2 : 1.2);
+          break;
+        case "magatamaPerBench":
+          score += benchAllies.length
+            ? benchAllies.length * 1.9 : -3;
+          break;
+        case "magatamaPerTribe":
+          score += tribeAllies(op.tribe) * 1.8;
+          break;
+        case "magatamaDrawPerBenchTribe": {
+          var benchPlants = benchAllies.filter(function(x){
+            return cardOf(x).tribe === op.tribe;
+          }).length;
+          score += benchPlants ? benchPlants * 3.2 : -3;
+          break;
+        }
+        case "destroyOwnBenchTribeBuff": {
+          var eatTargets = benchAllies.filter(function(x){
+            return cardOf(x).tribe === op.tribe;
+          });
+          score += eatTargets.length
+            ? (eatTargets.some(function(x){
+                return cpuHasDestroyBenefit(cardOf(x)) || x.hp <= 1;
+              }) ? 5 : 0.5)
+            : -6;
+          break;
+        }
+        case "buffSelfPerBenchTribe":
+          score += benchAllies.filter(function(x){
+            return cardOf(x).tribe === op.tribe;
+          }).length * 2.4;
+          break;
+        case "setStatsPerGraveTribe": {
+          var graveTribe = grave.filter(function(x){
+            return cardOf(x).tribe === op.tribe;
+          }).length;
+          score += graveTribe >= 3 ? graveTribe * 2.6
+            : graveTribe === 2 ? 1 : -10;
+          break;
+        }
+        case "stealMagatama": case "magatamaOppLose": case "magatamaShift":
+          score += enemy.magatama > 0 ? 3.5 : -3;
+          break;
+        case "bothMagatama":
+          score += pl.magatama <= 3 ? 2 : 0.5;
+          break;
+        case "draw": case "bothDraw":
+          score += n * (handOthers.length <= 2 ? 2.6
+            : handOthers.length >= 6 ? 0.4 : 1.4);
+          break;
+        case "drawReturnHandToDeckBottom":
+          /* 目目連：手札が多めで入れ替え先が多いほど強い。
+             山札が引く枚数未満だと山札切れで負けるので出さない。 */
+          score += pl.deck.length < op.draw ? -12
+            : 4.5 + Math.min(handOthers.length, 5) * 0.7;
+          break;
+        case "buffSelfPerBenchObject": {
+          var objects = benchAllies.filter(function(x){
+            return isObject(cardOf(x));
+          }).length;
+          score += objects ? objects * 3 : -5;
+          break;
+        }
+        case "passiveAtkIfTribePresent":
+          score += tribeAllies(op.tribe) ? 4 : -2;
+          break;
+        case "buffObjectOne": case "transferParamsToObject":
+          score += allies.some(function(x){ return isObject(cardOf(x)); })
+            ? 3 : -5;
+          break;
+        case "copyBenchToHand": case "copyBenchAllToHand":
+          score += benchAllies.length
+            ? 2 + benchAllies.length * 1.8 : -6;
+          break;
+        case "returnOwnBenchOne":
+          score += benchAllies.some(function(x){
+            return x.hp < maxHpOf(x) || cardOf(x).effects.some(function(e2){
+              return e2.trig === "召喚";
+            });
+          }) ? 4.5 : benchAllies.length ? 0.5 : -6;
+          break;
+        case "hpUpBenchOneChoose": case "maxHpUpBenchOneChoose":
+          score += benchAllies.some(function(x){
+            return !isObject(cardOf(x));
+          }) ? 2.5 * n : -5;
+          break;
+        case "buffBenchAllPerm": case "buffBenchAllTemp":
+        case "hpUpBenchAll":
+          score += benchAllies.length * 1.7 * n;
+          break;
+        case "buffTribeAllPerm": case "hpUpTribeAll":
+          score += (tribeAllies(op.tribe) + tribeHand(op.tribe) * 0.4) * 1.9 * n
+            - (tribeAllies(op.tribe) ? 0 : 2);
+          break;
+        case "buffOwnFieldColor": case "hpUpColorAll":
+          score += colorAllies(op.color) * 1.7 * n;
+          break;
+        case "passiveTribeAtkUp": case "passiveTribeUntargetable":
+        case "passiveTribeDmgReduce": case "passiveNoDmgBenchTribe":
+        case "passiveThornsTribe": case "passiveDamageRedirectTribe": {
+          var mates = tribeAllies(op.tribe) + tribeHand(op.tribe) * 0.4;
+          if(mode === "deploy" && benchPassive) score -= 2 + mates * 1.6;
+          else score += mates * 2.1 - (mates ? 0 : 2);
+          break;
+        }
+        case "passiveColorAtkUp": case "passiveColorDamagePlus":
+        case "passiveColorDamageReduce": case "passiveGrantFirstStrike": {
+          var colored = colorAllies(op.color) +
+            handOthers.filter(function(x){
+              return cardOf(x).color === op.color;
+            }).length * 0.4;
+          if(mode === "deploy" && benchPassive) score -= 2 + colored * 1.4;
+          else score += colored * 1.8 - (colored ? 0 : 2);
+          break;
+        }
+        case "passiveBenchDamageReduce": case "passiveShield":
+          if(mode === "deploy" && benchPassive) score -= 3;
+          else score += benchAllies.length * 1.2;
+          break;
+        case "passiveSummonCostReduce":
+          score += handOthers.length * 0.8;
+          break;
+        case "passiveCampfire": {
+          var coloredAll = allies.concat(handOthers).filter(function(x){
+            return cardOf(x).color !== "colorless";
+          }).length;
+          score += coloredAll * 1.1 - (coloredAll ? 0 : 3);
+          break;
+        }
+        case "passiveOwnColorDestroyedMagatama":
+          score += (colorAllies(op.color || "black") +
+            handOthers.filter(function(x){
+              return cardOf(x).color === (op.color || "black");
+            }).length * 0.5) * 1.2;
+          break;
+        case "passiveOwnDestroyedBuff": case "passiveOwnDestroyedBuffMaxHp":
+        case "passiveCopyDestroyed":
+        case "passiveDrawCopy":
+          score += allies.length * 1.1;
+          break;
+        case "passiveOwnFieldTribeDestroyedAtkUp":
+          score += (tribeAllies(op.tribe) + tribeHand(op.tribe) * 0.4) * 1.4;
+          break;
+        case "passiveOwnFieldTribeDestroyedMagatama":
+          /* 人魂：場でも待機でも働くので出陣しても消えない */
+          score += (tribeAllies(op.tribe) + tribeHand(op.tribe) * 0.4) * 1.6;
+          break;
+        case "destroyOwnBenchBuffByAtk":
+          score += benchAllies.length
+            ? (benchAllies.some(function(x){
+                return cpuHasDestroyBenefit(cardOf(x));
+              }) ? 7 : 2.5)
+            : -6;
+          break;
+        case "destroyOwnTribeBuffSelf": {
+          var victims = allies.filter(function(x){
+            return cardOf(x).tribe === op.tribe;
+          });
+          score += victims.reduce(function(sum, x){
+            return sum + (cpuHasDestroyBenefit(cardOf(x)) ? 2 : -2.2)
+              + (x.hp <= 1 ? 1.5 : 0);
+          }, 0);
+          break;
+        }
+        case "sacrificeFieldMagatama":
+          score += !pl.field ? -8
+            : cpuHasDestroyBenefit(cardOf(pl.field)) || pl.field.hp <= 2 ||
+              cardOf(pl.field).cost >= 5 ? 8 : -6;
+          break;
+        case "dmgOwnBenchAll": case "dmgOwnBenchNonColor":
+        case "dmgAllBenchBoth": case "dmgAllFieldBenchBoth": {
+          benchAllies.forEach(function(x){
+            if(cpuHasDestroyBenefit(cardOf(x)) || cpuHasHitBenefit(cardOf(x)))
+              score += 3;
+            else if(x.hp <= n) score -= 2.5;
+          });
+          enemy.bench.forEach(function(x){
+            if(x.hp <= n) score += 2.5;
+          });
+          break;
+        }
+        case "dmgOppBenchOne": case "dmgOppBenchAll":
+        case "dmgOppBenchChoose": case "dmgOppBenchRandom":
+        case "destroyOppBenchOne": case "returnOppBenchOne":
+        case "returnOppBenchAll": case "cannotDeployOppBench":
+        case "cannotDeployOppBenchAll": case "grantStrikeOppBench":
+          score += enemy.bench.length
+            ? 2 + enemy.bench.length * 0.9 +
+              enemy.bench.filter(function(x){
+                return x.hp <= n;
+              }).length * 2
+            : -5;
+          break;
+        case "dmgOppField": case "destroyOppField":
+        case "returnOppFieldOne": case "debuffOppField":
+        case "grantStrikeOppField": case "cannotOppField":
+          score += enemy.field
+            ? 3 + (enemy.field.hp <= n ? 3 : 0) : -4;
+          break;
+        case "destroyOppHand": case "oppHandToDeck":
+        case "oppDestroyOwnHand": case "oppHandRandomToDeck":
+        case "cannotSummonOppHandRandom":
+          score += enemy.hand.length ? 2 + enemy.hand.length * 0.5 : -5;
+          break;
+        case "summonDeckTribeRandom": case "summonLowestTribe":
+        case "tutorTribeRandom":
+          score += pl.deck.some(function(x){
+            return cardOf(x).tribe === op.tribe;
+          }) && pl.bench.length < BENCH_MAX ? 5 : -5;
+          break;
+        case "summonDeckTop":
+          score += pl.bench.length < BENCH_MAX && pl.deck.length ? 5 : -5;
+          break;
+        case "summonDeckChoose": {
+          var deckCands = pl.deck.filter(function(x){
+            return !isSpell(cardOf(x)) &&
+              (op.exactCost != null ? cardOf(x).cost === op.exactCost
+                                    : cardOf(x).cost <= op.maxCost);
+          });
+          if(pl.bench.length >= BENCH_MAX || !deckCands.length)
+            score -= 5;
+          else {
+            var bestCand = Math.max.apply(null, deckCands.map(function(x){
+              return cardValue(cardOf(x));
+            }));
+            score += 4 + bestCand * 0.35;
+            /* 呼び鈴でスライム系を呼んで合体先にできるなら優先 */
+            if(deckCands.some(function(x){
+                 return cardOf(x).name.indexOf("スライム") >= 0 &&
+                   !isObject(cardOf(x));
+               }) && allies.some(function(x){
+                 return cardOf(x).name.indexOf("スライム") >= 0 &&
+                   !isObject(cardOf(x));
+               })) score += 4;
+ 
