@@ -1,0 +1,1025 @@
+break;
+    }
+    case "returnOppBenchAll":
+      opPl.bench.slice().forEach(function(x){ returnToHand(o, x, false); });
+      break;
+    case "returnOppFieldBenchAll":
+      if(opPl.field) returnToHand(o, opPl.field, true);
+      opPl.bench.slice().forEach(function(x){ returnToHand(o, x, false); });
+      break;
+    case "returnSelf":
+      /* 敗北時は戦場から、破壊（猫又）時は墓地から手札に戻る */
+      if(zoneOf(p, inst) === "戦場" || zoneOf(p, inst) === "待機")
+        returnToHand(p, inst, false);
+      else if(zoneOf(p, inst) === "墓地")
+        returnToHand(p, inst, false);
+      break;
+    case "graveToHand": {
+      var graveHandTotal = op.n || 1, graveHandQueued = 0;
+      for(var gh=0; gh<graveHandTotal; gh++){
+        list = pl.grave.filter(function(x){ return x !== inst; });
+        if(!list.length) break;
+        queueGraveChoice(p, inst, list, "hand", notes);
+        graveHandQueued++;
+      }
+      if(!graveHandQueued) notes.push("墓地に対象なし");
+      break;
+    }
+    case "graveToBench":
+      /* スペルは召喚できないので蘇生の対象にもならない。
+         埋葬人（bonusTribe/bonusHp）と餓者髑髏（optional）もここ */
+      list = pl.grave.filter(function(x){
+        return x !== inst && !isSpell(cardOf(x));
+      });
+      if(list.length && pl.bench.length < BENCH_MAX)
+        queueGraveChoice(p, inst, list, "bench", notes, op);
+      else if(list.length) notes.push("待機が満杯のため戻せない");
+      else notes.push("墓地に対象なし");
+      break;
+    case "freeBench":
+      target = pickStrongest(pl.hand.filter(function(x){
+        return !isSpell(cardOf(x)) &&
+          x.cannotSummonSerial !== G.turnSerial;
+      }));
+      if(target){
+        noteTarget(target);
+        if(pl.bench.length < BENCH_MAX){
+          removeFromZone(p, target);
+          placeOnBench(pl, target);
+          fireMoveTriggers(p, target, "手札", "待機", {});
+        } else { destroyInst(p, target, {destroyer:p}); notes.push("待機が満杯のため破壊された"); }
+      }
+      break;
+    /* オブジェクトの火力は増やすことができない */
+    case "buffSelfTemp": if(!isObject(cardOf(inst))) inst.tempAtk += op.n; break;
+    case "buffSelfPerm": if(!isObject(cardOf(inst))) inst.atkBonus += op.n; break;
+    case "buffFieldTemp":
+      if(pl.field && !isObject(cardOf(pl.field))) pl.field.tempAtk += op.n;
+      break;
+    case "buffBenchOneTemp":
+      target = pickStrongest(pl.bench.filter(function(x){ return !isObject(cardOf(x)); }));
+      noteTarget(target);
+      if(target) target.tempAtk += op.n;
+      break;
+    case "buffBenchOnePerm": {
+      /* 自分の待機の〈オブジェクト〉以外のカード1枚を選び、火力を増やす
+         （CPUは一番強いカードを自動で選ぶ） */
+      list = pl.bench.filter(function(x){ return !isObject(cardOf(x)); });
+      var offeredBuff = offerChoice({
+        chooser: p, sourceInst: inst, title: "火力を増やすカードを選ぶ",
+        prompt: "自分の待機の〈オブジェクト〉以外のカード1枚を選び、その火力を" + op.n + "増やす",
+        waitPrompt: "相手が火力を増やすカードを選んでいます…",
+        candidates: choiceCandidates(p, list, "待機", "自分の待機"),
+        autoTarget: pickStrongest(list), autoOwner: p, notes: notes,
+        apply: function(target){
+          if(!target || zoneOf(p, target) !== "待機") return null;
+          target.atkBonus += op.n;
+          return "「" + cardOf(target).name + "」の火力を" + op.n + "増やした";
+        }
+      });
+      if(!offeredBuff) notes.push("対象なし");
+      break;
+    }
+    case "buffBenchAllTemp":
+      pl.bench.forEach(function(x){
+        if(!isObject(cardOf(x)) && (!op.tribe || cardOf(x).tribe === op.tribe))
+          x.tempAtk += op.n;
+      });
+      break;
+    case "buffBenchAllPerm":
+      pl.bench.forEach(function(x){ if(!isObject(cardOf(x))) x.atkBonus += op.n; });
+      break;
+    case "slimeMerge": {
+      /* 合体先は自分の場（自分の待機＋戦場）だけ。相手の場の
+         スライムは候補に出さない */
+      var mergeCands = choiceCandidates(p,
+          pl.bench.concat(pl.field ? [pl.field] : []),
+          null, null).filter(function(cand){
+            cand.zone = zoneOf(p, cand.inst);
+            cand.label = cand.zone === "戦場" ? "自分の戦場" : "自分の待機";
+            return cand.inst !== inst &&
+              cardOf(cand.inst).name.indexOf(op.namePart) >= 0 &&
+              !isObject(cardOf(cand.inst));
+          });
+      var autoMerge = mergeCands.length
+        ? mergeCands.slice().sort(function(a,b){
+            return instValue(b.inst) - instValue(a.inst);
+          })[0]
+        : null;
+      var offeredMerge = offerChoice({
+        chooser: p, sourceInst: inst, title: "合体先を選ぶ",
+        prompt: "自分の場のこのカード以外の〈" + op.namePart +
+          "〉1枚を選んで合体する",
+        waitPrompt: "相手が合体先のカードを選んでいます…",
+        candidates: mergeCands,
+        autoTarget: autoMerge ? autoMerge.inst : null,
+        autoOwner: p, notes: notes,
+        apply: function(target, owner){
+          if(!target) return "合体先なし、そのまま待機に残る";
+          hpUpInst(target, Math.max(0, inst.hp));
+          target.atkBonus += Math.max(0, effAtk(inst));
+          if(zoneOf(p, inst)) vanishInst(p, inst);
+          var mergeMsg = "「" + cardOf(target).name + "」に合体して消滅した";
+          /* やわらかい核：場にいる間、自分のスライムが合体するたびに
+             （核1枚ごとに）勾玉+1して1枚ドローする。相手の合体では
+             発動しない。暗黒中は待機のやわらかい核だけ止まる */
+          passiveSources(p, "passiveSlimeMergeReward")
+            .filter(function(src){
+              var cz = zoneOf(p, src.source);
+              return cz === "待機" || cz === "戦場";
+            })
+            .forEach(function(src){
+              if(G.over) return;
+              addMagatama(p, src.op.magatama);
+              drawCards(p, src.op.draw);
+              mergeMsg += "／「" + cardOf(src.source).name +
+                "」の効果：勾玉+" + src.op.magatama + "、カードを" +
+                src.op.draw + "枚ドローした";
+            });
+          return mergeMsg;
+        }
+      });
+      /* 合体先がいなければ消滅せず、そのまま待機に召喚される */
+      if(!offeredMerge) notes.push("合体先なし、そのまま待機に残る");
+      break;
+    }
+    case "buffOwnFieldColor":
+      pl.bench.concat(pl.field ? [pl.field] : []).forEach(function(x){
+        if((cardOf(x).color === op.color || cardOf(x).allColors) && !isObject(cardOf(x)))
+          x.atkBonus += op.n;
+      });
+      break;
+    case "dmgOwnBenchNonColor":
+      pl.bench.slice().filter(function(x){
+        return cardOf(x).color !== op.color && !cardOf(x).allColors;
+      })
+        .forEach(function(x){ damageInst(p, x, op.n, {destroyer:p, sourceUid:inst.uid}); });
+      break;
+    case "dmgOwnBenchAll":
+      pl.bench.slice().forEach(function(x){ damageInst(p, x, op.n, {destroyer:p, sourceUid:inst.uid}); });
+      break;
+    case "healBothTribe":
+      [pl, opPl].forEach(function(side){
+        side.bench.concat(side.field ? [side.field] : []).forEach(function(x){
+          if(cardOf(x).tribe === op.tribe) healInst(x, op.n);
+        });
+      });
+      break;
+    case "passiveNoDmgBenchTribe": break; /* 常時：damageProtector が参照する */
+    case "hpUpPerGraveName":
+      var graveCount = pl.grave.filter(function(x){
+        return cardOf(x).name === op.name;
+      }).length;
+      hpUpInst(inst, graveCount);
+      notes.push(op.name + "×" + graveCount);
+      break;
+    case "hpUpSelf": hpUpInst(inst, op.n); break;
+    case "halveHpSelf": inst.hp = Math.ceil(inst.hp / 2); break;
+    case "returnSelfDeck":
+      if(effectMoveBlocked(p, inst)){
+        notes.push("効果で移動しない");
+      } else if(zoneOf(p, inst) === "待機" || zoneOf(p, inst) === "戦場"){
+        removeFromZone(p, inst);
+        resetInst(inst);
+        pl.deck.push(inst);
+        shuffle(pl.deck);
+      }
+      break;
+    case "debuffOppField":
+      if(opPl.field) opPl.field.atkBonus -= op.n;
+      break;
+    case "cannotAttacker":
+      if(ctx.attacker) ctx.attacker.cannotSerial = nextOpponentTurnSerial(p);
+      break;
+    case "cannotOppField":
+      if(opPl.field) opPl.field.cannotSerial = nextOpponentTurnSerial(p);
+      break;
+    case "cannotDefender":
+      if(ctx.defender) ctx.defender.cannotSerial = nextOpponentTurnSerial(p);
+      break;
+    case "addNamedToHand": {
+      var named = cardByName(op.name);
+      if(named){
+        for(var ai=0; ai<op.n; ai++) pl.hand.push(newInst(named));
+        notes.push("「" + op.name + "」×" + op.n + "を手札に加えた");
+      }
+      if(op.vanish && zoneOf(p, inst)){ vanishInst(p, inst); notes.push("消滅"); }
+      break;
+    }
+    case "copySelfToHand": {
+      var selfCopy = newInst(cardOf(inst));
+      pl.hand.push(selfCopy);
+      notes.push("コピーを手札に加えた");
+      break;
+    }
+    case "copyBenchToHand": {
+      list = pl.bench.filter(function(x){
+        return cardOf(x).cost <= op.maxCost;
+      });
+      var offeredCopy = offerChoice({
+        chooser: p, sourceInst: inst, title: "コピーするカードを選ぶ",
+        prompt: "自分の待機の魔力が" + op.maxCost + "以下のカード1枚を選び、そのコピーを手札に加える",
+        waitPrompt: "相手がコピーするカードを選んでいます…",
+        candidates: choiceCandidates(p, list, "待機", "自分の待機"),
+        autoTarget: pickStrongest(list), autoOwner: p, notes: notes,
+        apply: function(target){
+          if(!target) return null;
+          syncCampfireHp();
+          var benchCopy = newInst(cardOf(target));
+          benchCopy.hp = target.hp;
+          /* 素の最大体力と適用済み焚き火ボーナスを分けて引き継ぐ
+             （召喚時に二重に増えず、焚き火がなければ切り下げられる） */
+          benchCopy.maxHp = baseMaxHpOf(target);
+          benchCopy.campfireHpBonus = target.campfireHpBonus || 0;
+          benchCopy.atkBonus = target.atkBonus;
+          pl.hand.push(benchCopy);
+          return "「" + cardOf(target).name + "」のコピーを手札に加えた";
+        }
+      });
+      if(!offeredCopy) notes.push("対象なし");
+      break;
+    }
+    case "balanceMagatama": {
+      var totalMag = pl.magatama + opPl.magatama;
+      var oppMagBefore = opPl.magatama;
+      pl.magatama = Math.min(MAGATAMA_MAX, Math.ceil(totalMag / 2));
+      opPl.magatama = Math.min(MAGATAMA_MAX, Math.floor(totalMag / 2));
+      if(opPl.magatama < oppMagBefore)
+        setAttackFx(inst.uid, {kind:"magatama", player:o}, "勾玉を分け合う", true);
+      notes.push("勾玉 自分" + pl.magatama + "／相手" + opPl.magatama);
+      break;
+    }
+    case "faceDownSummon": {
+      /* 自分の手札の〈スペル〉以外のカード1枚を選び、裏向きで召喚する
+         （スペルは裏向きでも召喚できない。CPUは一番強いカード） */
+      list = pl.hand.filter(function(x){
+        return !isSpell(cardOf(x)) && x.cannotSummonSerial !== G.turnSerial;
+      });
+      var offeredFaceDown = offerChoice({
+        chooser: p, sourceInst: inst, title: "裏向きで召喚するカードを選ぶ",
+        prompt: "自分の手札の〈スペル〉以外のカード1枚を選び、裏向きで自分の待機に召喚する",
+        waitPrompt: "相手が裏向きで召喚するカードを選んでいます…",
+        candidates: choiceCandidates(p, list, "手札", "自分の手札"),
+        autoTarget: pickStrongest(list), autoOwner: p, notes: notes,
+        apply: function(target){
+          if(!target || zoneOf(p, target) !== "手札") return null;
+          if(pl.bench.length >= BENCH_MAX){
+            destroyInst(p, target, {destroyer:p});
+            return "待機が満杯のため「" + cardOf(target).name + "」は破壊された";
+          }
+          removeFromZone(p, target);
+          target.faceDown = true;
+          placeOnBench(pl, target);
+          fireMoveTriggers(p, target, "手札", "待機", {});
+          return "「" + cardOf(target).name + "」を裏向きで召喚した";
+        }
+      });
+      if(!offeredFaceDown) notes.push("召喚できるカードなし");
+      break;
+    }
+    case "freeBenchTribe": {
+      /* 手札の対象種族のカード1枚を選び、
+         召喚する（CPUは一番強いカードを自動で選ぶ） */
+      list = pl.hand.filter(function(x){
+        return cardOf(x).tribe === op.tribe && !isSpell(cardOf(x)) &&
+          x.cannotSummonSerial !== G.turnSerial;
+      });
+      var offeredFreeBench = offerChoice({
+        chooser: p, sourceInst: inst, title: "召喚するカードを選ぶ",
+        prompt: "手札の" + op.tribe + "1枚を選び、待機に召喚する",
+        waitPrompt: "相手が召喚するカードを選んでいます…",
+        candidates: choiceCandidates(p, list, "手札", "自分の手札"),
+        autoTarget: pickStrongest(list), autoOwner: p, notes: notes,
+        apply: function(target){
+          if(!target || zoneOf(p, target) !== "手札") return null;
+          if(pl.bench.length >= BENCH_MAX){
+            destroyInst(p, target, {destroyer:p});
+            return "待機が満杯のため「" + cardOf(target).name + "」は破壊された";
+          }
+          removeFromZone(p, target);
+          placeOnBench(pl, target);
+          var msg = fireMoveTriggers(p, target, "手札", "待機", {});
+          return "「" + cardOf(target).name + "」を待機に召喚した" +
+            (msg ? "／" + msg : "");
+        }
+      });
+      if(!offeredFreeBench) notes.push("対象なし");
+      break;
+    }
+    case "dmgOppBenchRandom":
+      for(var ri=0; ri<op.times && opPl.bench.length; ri++){
+        target = pickRandomTarget(o, opPl.bench, p);
+        if(!target) break;
+        notes.push("対象「" + cardOf(target).name + "」");
+        damageInst(o, target, op.n, {destroyer:p, sourceUid:inst.uid});
+        if(G.over) break;
+      }
+      break;
+    case "cannotDeployOppBench": {
+      var offeredPin = offerChoice({
+        chooser: p, sourceInst: inst, title: "出陣できないカードを選ぶ",
+        prompt: "相手の待機のカード1枚を選び、そのカードは次のターン出陣できない",
+        waitPrompt: "相手が出陣できないカードを選んでいます…",
+        candidates: choiceCandidates(o, opPl.bench.slice(), "待機", "相手の待機"),
+        autoTarget: pickStrongest(opPl.bench), autoOwner: o, notes: notes,
+        apply: function(target){
+          if(!target) return null;
+          target.cannotDeploySerial = nextOpponentTurnSerial(p);
+          return "「" + (target.faceDown && o !== YOU
+            ? "裏向きのカード" : cardOf(target).name) +
+            "」は次のターン出陣できない";
+        }
+      });
+      if(!offeredPin) notes.push("対象なし");
+      break;
+    }
+    case "cannotDeployOppBenchAll":
+      opPl.bench.forEach(function(x){ x.cannotDeploySerial = nextOpponentTurnSerial(p); });
+      if(opPl.bench.length) notes.push("相手の待機" + opPl.bench.length + "枚");
+      break;
+    case "transformToField": {
+      var into = cardByName(op.name);
+      if(into){
+        removeFromZone(p, inst);
+        resetInst(inst);
+        if(pl.field && !G.over) destroyInst(p, pl.field, {destroyer:p});
+        if(!G.over && !pl.field){
+          var born = newInst(into);
+          pl.field = born;
+          notes.push("「" + op.name + "」として出陣");
+          fireMoveTriggers(p, born, "待機", "戦場", {});
+        }
+      }
+      break;
+    }
+    case "destroySelf":
+      if(zoneOf(p, inst) === "戦場" || zoneOf(p, inst) === "待機")
+        destroyInst(p, inst, {destroyer:p});
+      break;
+    case "buffAllCards":
+      [pl, opPl].forEach(function(side){
+        side.bench.concat(side.field ? [side.field] : []).forEach(function(x){
+          if(!isObject(cardOf(x))) x.atkBonus += op.n;
+        });
+      });
+      break;
+    case "hpUpTribeAll":
+      pl.bench.concat(pl.field ? [pl.field] : []).forEach(function(x){
+        if(cardOf(x).tribe === op.tribe) hpUpInst(x, op.n);
+      });
+      break;
+    case "buffTribeAllPerm":
+      pl.bench.concat(pl.field ? [pl.field] : []).forEach(function(x){
+        if(cardOf(x).tribe === op.tribe && !isObject(cardOf(x))) x.atkBonus += op.n;
+      });
+      break;
+    case "hpUpAllyAll":
+      pl.bench.concat(pl.field ? [pl.field] : []).forEach(function(x){ hpUpInst(x, op.n); });
+      break;
+    case "hpUpColorAll":
+      pl.bench.concat(pl.field ? [pl.field] : []).forEach(function(x){
+        if(cardOf(x).color === op.color || cardOf(x).allColors) hpUpInst(x, op.n);
+      });
+      break;
+    case "hpUpBenchOne":
+      target = pickStrongest(pl.bench.filter(function(x){ return !isObject(cardOf(x)); }));
+      noteTarget(target);
+      if(target) hpUpInst(target, op.n);
+      break;
+    case "dmgSource":
+      if(ctx.attacker && zoneOf(o, ctx.attacker)) damageInst(o, ctx.attacker, op.n, {destroyer:p, sourceUid:inst.uid});
+      break;
+    case "dmgSelf":
+      damageInst(p, inst, op.n, {destroyer:p});
+      break;
+    case "stealMagatama": {
+      /* 勾玉を奪う：相手の勾玉-Nが成功した分だけ自分の勾玉+N
+         （相手が0なら増えない。自分の上限は12） */
+      var stolen = Math.min(op.n, opPl.magatama);
+      opPl.magatama -= stolen;
+      addMagatama(p, stolen);
+      if(stolen > 0)
+        setAttackFx(inst.uid, {kind:"magatama", player:o}, "勾玉を奪う！", true);
+      notes.push(stolen > 0 ? "勾玉" + stolen + "つを奪った"
+                            : "相手の勾玉が0のため奪えなかった");
+      break;
+    }
+    case "magatamaOppLose": {
+      var lostMag = Math.min(op.n, opPl.magatama);
+      opPl.magatama -= lostMag;
+      if(lostMag > 0)
+        setAttackFx(inst.uid, {kind:"magatama", player:o}, "勾玉を減らす！", true);
+      break;
+    }
+    case "dmgAllBenchBoth":
+      pl.bench.slice().forEach(function(x){ damageInst(p, x, op.n, {destroyer:p, sourceUid:inst.uid}); });
+      if(!G.over) opPl.bench.slice().forEach(function(x){ damageInst(o, x, op.n, {destroyer:p, sourceUid:inst.uid}); });
+      break;
+    case "selfToBench":
+      if(zoneOf(p, inst) === "墓地" && !isSpell(cardOf(inst))){
+        if(pl.bench.length < BENCH_MAX){
+          removeFromZone(p, inst);
+          resetInst(inst);
+          placeOnBench(pl, inst);
+          notes.push("待機に戻った");
+          fireMoveTriggers(p, inst, "墓地", "待機", {});
+        } else notes.push("待機が満杯のため破壊された");
+      }
+      break;
+    case "returnOppFieldOne":
+      if(opPl.field){
+        noteTarget(opPl.field);
+        setAttackFx(inst.uid, {uid:opPl.field.uid}, "手札に戻す！", true);
+        returnToHand(o, opPl.field, true);
+      }
+      break;
+    case "dmgOppBenchTribe":
+      target = pickRandomTarget(o, opPl.bench.filter(function(x){
+        return cardOf(x).tribe === op.tribe;
+      }), p);
+      noteTarget(target);
+      if(target) damageInst(o, target, op.n, {destroyer:p, sourceUid:inst.uid});
+      else notes.push("対象なし");
+      break;
+    case "graveToHandTribe":
+      list = pl.grave.filter(function(x){
+        return x !== inst && cardOf(x).tribe === op.tribe;
+      });
+      if(list.length) queueGraveChoice(p, inst, list, "hand", notes);
+      else notes.push("墓地に対象なし");
+      break;
+    case "graveToBenchTribe":
+      list = pl.grave.filter(function(x){
+        return x !== inst && cardOf(x).tribe === op.tribe &&
+          !isSpell(cardOf(x));
+      });
+      if(list.length && pl.bench.length < BENCH_MAX)
+        queueGraveChoice(p, inst, list, "bench", notes);
+      else if(list.length) notes.push("待機が満杯のため戻せない");
+      else notes.push("墓地に対象なし");
+      break;
+    case "debuffAttacker":
+      if(ctx.attacker && zoneOf(o, ctx.attacker)){
+        ctx.attacker.atkBonus -= op.n;
+        notes.push("「" + cardOf(ctx.attacker).name + "」の火力-" + op.n);
+      }
+      break;
+    case "reflectDamage":
+      /* 被弾：受けたダメージ分を攻撃した相手に与える */
+      if(ctx.attacker && ctx.dmg != null && zoneOf(o, ctx.attacker))
+        damageInst(o, ctx.attacker, ctx.dmg, {destroyer:p, sourceUid:inst.uid});
+      break;
+    case "lookTopDraw": {
+      /* 山札の上を見て、好きな方を1枚ドローする（残りは山札の下） */
+      var topCards = [];
+      for(var ti=0; ti<op.n && pl.deck.length; ti++) topCards.push(pl.deck.pop());
+      if(!topCards.length){ notes.push("山札なし"); break; }
+      offerChoice({
+        chooser: p, sourceInst: inst, title: "引くカードを選ぶ",
+        prompt: "自分の山札の上から" + topCards.length + "枚を見て、そのうち1枚を選び手札に加える",
+        waitPrompt: "相手が山札の上から引くカードを選んでいます…",
+        candidates: choiceCandidates(p, topCards, "山札", "山札の上"),
+        detached: true,
+        autoTarget: topCards.slice().sort(function(a,b){
+          return instValue(b) - instValue(a);
+        })[0],
+        autoOwner: p, notes: notes,
+        apply: function(chosenTop){
+          if(!chosenTop) chosenTop = topCards[0];
+          topCards.forEach(function(x){
+            if(x !== chosenTop) pl.deck.unshift(x);
+          });
+          pl.hand.push(chosenTop);
+          return p === YOU
+            ? "「" + cardOf(chosenTop).name + "」を引いた"
+            : "相手が山札の上から1枚引いた";
+        }
+      });
+      break;
+    }
+    case "summonDeckTop": {
+      if(!pl.deck.length){ notes.push("山札なし"); break; }
+      var deckTop = pl.deck.pop();
+      noteTarget(deckTop);
+      if(isSpell(cardOf(deckTop)) || pl.bench.length >= BENCH_MAX){
+        /* スペルは召喚できない／待機が満杯：置けないので破壊される */
+        pl.grave.push(deckTop);
+        notes.push(isSpell(cardOf(deckTop))
+          ? "スペルは召喚できないため破壊された"
+          : "待機が満杯のため破壊された");
+        fireTrigger(p, deckTop, "破壊", "待機", {destroyer:p});
+        if(zoneOf(p, deckTop) === "墓地") resetInst(deckTop);
+      } else {
+        placeOnBench(pl, deckTop);
+        fireMoveTriggers(p, deckTop, "山札", "待機", {});
+      }
+      break;
+    }
+    case "tutorTribeRandom": {
+      var tutorPool = pl.deck.filter(function(x){
+        return cardOf(x).tribe === op.tribe;
+      });
+      if(!tutorPool.length){ notes.push("山札に対象なし"); break; }
+      target = tutorPool[Math.floor(battleRandom() * tutorPool.length)];
+      pl.deck.splice(pl.deck.indexOf(target), 1);
+      pl.hand.push(target);
+      notes.push(p === YOU
+        ? "「" + cardOf(target).name + "」を手札に加えた"
+        : op.tribe + "を手札に加えた");
+      break;
+    }    case "swapBenchHand": {
+      /* 待機のカードと手札のカードを1枚選んで入れ替える（サファイア）。
+         人間は待機→手札の順に選ぶ（入れ替えないことも選べる）。
+         CPUは手札で一番強いカードと待機で一番弱いカードを自動で選ぶ。 */
+      var swapInPool = pl.hand.filter(function(x){
+        return !isSpell(cardOf(x)) && x.cannotSummonSerial !== G.turnSerial;
+      });
+      if(!swapInPool.length || !pl.bench.length){
+        notes.push("入れ替え対象なし"); break;
+      }
+      var doSwap = function(swapOut, swapIn){
+        removeFromZone(p, swapOut); resetInst(swapOut);
+        removeFromZone(p, swapIn);
+        placeOnBench(pl, swapIn); pl.hand.push(swapOut);
+        var msg = fireMoveTriggers(p, swapIn, "手札", "待機", {});
+        return "「" + cardOf(swapOut).name + "」と「" +
+          cardOf(swapIn).name + "」を入れ替えた" + (msg ? "／" + msg : "");
+      };
+      if(p === YOU || battleMode === "online"){
+        offerChoice({
+          chooser: p, sourceInst: inst, title: "入れ替える待機のカードを選ぶ",
+          prompt: "自分の待機のカード1枚を選ぶ（次に手札のカード1枚を選んで入れ替える）",
+          waitPrompt: "相手が入れ替えるカードを選んでいます…",
+          candidates: choiceCandidates(p, pl.bench.slice(), "待機", "自分の待機"),
+          cancelLabel: "入れ替えない", notes: notes,
+          apply: function(swapOut){
+            if(!swapOut) return "入れ替えなし";
+            var handPool = pl.hand.filter(function(x){
+              return !isSpell(cardOf(x)) &&
+                x.cannotSummonSerial !== G.turnSerial;
+            });
+            if(!handPool.length) return "入れ替え対象なし";
+            offerChoice({
+              chooser: p, sourceInst: inst, title: "入れ替える手札のカードを選ぶ",
+              prompt: "自分の手札の〈スペル〉以外のカード1枚を選び、「" + cardOf(swapOut).name + "」と入れ替える",
+              waitPrompt: "相手が入れ替えるカードを選んでいます…",
+              candidates: choiceCandidates(p, handPool, "手札", "自分の手札"),
+              cancelLabel: "入れ替えない",
+              apply: function(swapIn){
+                if(!swapIn) return "入れ替えなし";
+                if(zoneOf(p, swapOut) !== "待機" ||
+                   zoneOf(p, swapIn) !== "手札") return "入れ替えなし";
+                return doSwap(swapOut, swapIn);
+              }
+            });
+            return null;
+          }
+        });
+      } else {
+        var swapInAuto = pickStrongest(swapInPool);
+        var swapOutAuto = pl.bench.slice().sort(function(a,b){
+          return (instValue(a) + (a === inst ? 3 : 0)) -
+                 (instValue(b) + (b === inst ? 3 : 0));
+        })[0];
+        if(instValue(swapInAuto) <= instValue(swapOutAuto) + 1)
+          notes.push("入れ替えなし");
+        else notes.push(doSwap(swapOutAuto, swapInAuto));
+      }
+      break;
+    }
+
+    case "swapSelfRandom": {
+      /* 丸太：自分の手札か場のランダムなカードと入れ替わる */
+      var myZone = zoneOf(p, inst);
+      if(myZone !== "待機" && myZone !== "戦場"){
+        notes.push("対象なし"); break;
+      }
+      var swapPool = pl.hand.filter(function(x){ return !isSpell(cardOf(x)); })
+        .concat(pl.bench.filter(function(x){ return x !== inst; }))
+        .concat(pl.field && pl.field !== inst ? [pl.field] : []);
+      if(!swapPool.length){ notes.push("入れ替え対象なし"); break; }
+      var swapOther = swapPool[Math.floor(battleRandom() * swapPool.length)];
+      var otherZone = zoneOf(p, swapOther);
+      removeFromZone(p, inst); removeFromZone(p, swapOther);
+      var placeSwap = function(x, z){
+        if(z === "戦場"){ x.faceDown = false; pl.field = x; }
+        else if(z === "待機") placeOnBench(pl, x);
+        else { resetInst(x); pl.hand.push(x); }
+      };
+      placeSwap(swapOther, myZone);
+      placeSwap(inst, otherZone);
+      notes.push("「" + cardOf(swapOther).name + "」と入れ替わった");
+      fireMoveTriggers(p, swapOther, otherZone, myZone, {});
+      if(zoneOf(p, inst) === otherZone)
+        fireMoveTriggers(p, inst, myZone, otherZone, {});
+      break;
+    }
+    case "dmgOppBenchOneRandom":
+      target = pickRandomTarget(o, opPl.bench, p);
+      if(target){
+        noteTarget(target);
+        damageInst(o, target, op.n, {destroyer:p, sourceUid:inst.uid});
+      }
+      break;
+    case "magatamaPerBench":
+      addMagatama(p, pl.bench.length);
+      notes.push("勾玉+" + pl.bench.length);
+      break;
+    case "magatamaShift": {
+      var shifted = Math.min(op.lose, opPl.magatama);
+      opPl.magatama -= shifted;
+      addMagatama(p, op.gain);
+      if(shifted > 0)
+        setAttackFx(inst.uid, {kind:"magatama", player:o}, "勾玉-" + shifted, true);
+      notes.push("相手の勾玉-" + shifted + "、自分の勾玉+" + op.gain);
+      break;
+    }
+    case "summonLowestTribe": {
+      list = pl.hand.filter(function(x){
+        return cardOf(x).tribe === op.tribe && !isSpell(cardOf(x)) &&
+          x.cannotSummonSerial !== G.turnSerial;
+      });
+      if(!list.length){ notes.push("対象なし"); break; }
+      var lowestCost = Math.min.apply(null, list.map(function(x){
+        return cardOf(x).cost;
+      }));
+      var lowestList = list.filter(function(x){
+        return cardOf(x).cost === lowestCost;
+      });
+      offerChoice({
+        chooser: p, sourceInst: inst, title: "召喚するカードを選ぶ",
+        prompt: "手札の" + op.tribe + "のうち魔力が最も低いものから1枚を選び、待機に召喚する",
+        waitPrompt: "相手が召喚するカードを選んでいます…",
+        candidates: choiceCandidates(p, lowestList, "手札", "自分の手札"),
+        autoTarget: lowestList.slice().sort(function(a,b){
+          return instValue(b) - instValue(a);
+        })[0],
+        autoOwner: p, notes: notes,
+        apply: function(target){
+          if(!target || zoneOf(p, target) !== "手札") return null;
+          if(pl.bench.length < BENCH_MAX){
+            removeFromZone(p, target);
+            placeOnBench(pl, target);
+            var msg = fireMoveTriggers(p, target, "手札", "待機", {});
+            return "「" + cardOf(target).name + "」を待機に召喚した" +
+              (msg ? "／" + msg : "");
+          }
+          destroyInst(p, target, {destroyer:p});
+          return "待機が満杯のため「" + cardOf(target).name + "」は破壊された";
+        }
+      });
+      break;
+    }
+    case "hpUpBenchAll":
+      pl.bench.forEach(function(x){ hpUpInst(x, op.n); });
+      break;
+    case "doubleHpSelf":
+      if(!isObject(cardOf(inst)) && inst.hp > 0){
+        inst.hp *= 2;
+        notes.push("体力" + inst.hp);
+      }
+      break;
+    case "doubleAtkHpSelf":
+      /* 蚊柱：現在の火力と体力を2倍にする（最大体力は変わらない。
+         オブジェクトの火力・体力は増えない） */
+      if(!isObject(cardOf(inst))){
+        inst.atkBonus += effAtk(inst);
+        if(inst.hp > 0) inst.hp *= 2;
+        notes.push("火力" + effAtk(inst) + "・体力" + inst.hp);
+      }
+      break;
+    case "transformSelf": {
+      /* 破壊された場所で別のカードに変化する（ウッドゴーレム→丸太） */
+      var intoCard = cardByName(op.name);
+      if(!intoCard) break;
+      var currentZone = zoneOf(p, inst);
+      var destZone = (currentZone === "戦場" || currentZone === "待機")
+        ? currentZone : (ctx.pos === "戦場" ? "戦場" : "待機");
+      if(currentZone) removeFromZone(p, inst);
+      if((destZone === "戦場" && pl.field) ||
+         (destZone === "待機" && pl.bench.length >= BENCH_MAX)){
+        pl.grave.push(inst);
+        notes.push("置けないため変化できなかった");
+        break;
+      }
+      var bornInst = newInst(intoCard);
+      if(destZone === "戦場") pl.field = bornInst;
+      else placeOnBench(pl, bornInst);
+      notes.push("「" + op.name + "」に変化した");
+      if(currentZone === "墓地")
+        fireMoveTriggers(p, bornInst, "墓地", destZone, {});
+      break;
+    }
+    case "transferParamsToObject": {
+      /* 付喪神：自分の場の〈オブジェクト〉1枚を選び、このカードの
+         火力と体力を移して出陣可能とする
+         （オブジェクトは通常、出陣できない。CPUは一番強いもの） */
+      var objPool = pl.bench.concat(pl.field ? [pl.field] : [])
+        .filter(function(x){ return isObject(cardOf(x)) && x !== inst; });
+      var offeredTransfer = offerChoice({
+        chooser: p, sourceInst: inst, title: "火力と体力を移すカードを選ぶ",
+        prompt: "自分の場の〈オブジェクト〉1枚を選び、そのカードにこのカードの火力と体力を移す",
+        waitPrompt: "相手が火力と体力を移すカードを選んでいます…",
+        candidates: ownFieldChoiceCandidates(p, objPool),
+        autoTarget: pickStrongest(objPool), autoOwner: p, notes: notes,
+        apply: function(target){
+          if(!target) return null;
+          syncCampfireHp();
+          target.atkBonus += cardOf(inst).atk + inst.atkBonus;
+          target.hp = Math.max(0, target.hp) + cardOf(inst).hp;
+          target.maxHp = Math.max(baseMaxHpOf(target),
+            target.hp - (target.campfireHpBonus || 0));
+          target.canDeploy = true;
+          target.damaged = false;
+          return "「" + cardOf(target).name + "」に火力と体力を移し、出陣可能になった";
+        }
+      });
+      if(!offeredTransfer) notes.push("対象のオブジェクトなし");
+      break;
+    }
+    case "lookOppHandChoose": {
+      /* 相手の手札のカードを1枚ずつ選び、合計N枚を見る（キリン）。
+         候補は裏向きで表示し、選ぶ前に中身は見えない。選んだ
+         カードだけ、選んだ側に名前が分かる。同じカードは2回
+         選べないよう、1枚見るごとに次の選択を積む（オンラインでも
+         両端末で同じ順に積まれ、uidで一致する）。CPUは従来どおり
+         魔力が一番高いカードから自動で選ぶ。 */
+      var lookTotal = Math.min(op.n, opPl.hand.length);
+      if(!lookTotal){ notes.push("相手の手札なし"); break; }
+      var queueLookHand = function(left, seenUids){
+        if(left <= 0) return;
+        var pool = opPl.hand.filter(function(x){
+          return seenUids.indexOf(x.uid) < 0;
+        });
+        offerChoice({
+          chooser: p, sourceInst: inst, title: "見るカードを選ぶ",
+          prompt: "相手の手札のカード1枚を選び、見る（残り" + left + "枚）",
+          waitPrompt: "相手が手札のカードを選んで見ています…",
+          candidates: choiceCandidates(o, pool, "手札", "相手の手札"),
+          hiddenCandidates: true,
+          autoTarget: pool.slice().sort(function(a,b){
+            return cardOf(b).cost - cardOf(a).cost;
+          })[0] || null,
+          autoOwner: o, notes: notes,
+          apply: function(target){
+            var seen = seenUids.concat(target ? [target.uid] : []);
+            if(left > 1) queueLookHand(left - 1, seen);
+            if(!target) return null;
+            return p === YOU
+              ? "相手の手札：「" + cardOf(target).name + "」を見た"
+              : (left === lookTotal ? whoName(p) + "が手札を確認" : null);
+          }
+        });
+      };
+      queueLookHand(lookTotal, []);
+      break;
+    }
+    /* --- v2で追加・変更された効果 --- */
+    case "destroyOppHand": {
+      /* 相手の手札のカードを選び、破壊する。候補の詳細
+         （名称・属性・種族・魔力・火力・体力・効果）を見て選べる
+         （相手に選ばせる破壊と違い、壊す側が選ぶ。CPUは一番強い
+         カードを自動で選ぶ）。複数枚のときは選択を枚数分積み、
+         先に壊れたカードは次の候補から除かれる。 */
+      var destroyHandTotal = Math.min(op.n, opPl.hand.length);
+      if(!destroyHandTotal){ notes.push("相手の手札なし"); break; }
+      for(var dh=0; dh<destroyHandTotal; dh++){
+        offerChoice({
+          chooser: p, sourceInst: inst, title: "破壊するカードを選ぶ",
+          prompt: destroyHandTotal > 1
+            ? "相手の手札のカードを1枚ずつ選び、合計" + destroyHandTotal + "枚を破壊する"
+            : "相手の手札のカード1枚を選び、破壊する",
+          waitPrompt: "相手が破壊するカードを選んでいます…",
+          candidates: choiceCandidates(o, opPl.hand.slice(), "手札", "相手の手札"),
+          autoTarget: pickStrongest(opPl.hand), autoOwner: o, notes: notes,
+          apply: function(target){
+            if(!target || zoneOf(o, target) !== "手札") return "対象なし";
+            var name = cardOf(target).name;
+            setAttackFx(inst.uid, {kind:"hand", player:o}, "手札を破壊！", true);
+            destroyInst(o, target, {destroyer:p});
+            return "相手の手札の「" + name + "」を破壊した";
+          }
+        });
+        if(G.over) break;
+      }
+      break;
+    }
+    case "oppHandToDeck": {
+      /* 相手の手札を山札に戻させる：戻す側が選ぶ（CPUは一番弱いカード） */
+      var toDeckLeft = Math.min(op.n, opPl.hand.length);
+      if(!toDeckLeft){ notes.push("相手の手札なし"); break; }
+      for(var od=0; od<toDeckLeft; od++){
+        offerChoice({
+          chooser: o, sourceInst: inst, title: "山札に戻すカードを選ぶ",
+          prompt: "手札のカード1枚を選び、山札に戻す",
+          waitPrompt: "相手が山札に戻すカードを選んでいます…",
+          candidates: choiceCandidates(o, opPl.hand.slice(), "手札",
+            o === YOU ? "自分の手札" : "相手の手札"),
+          autoTarget: opPl.hand.slice().sort(function(a,b){
+            return instValue(a) - instValue(b);
+          })[0],
+          autoOwner: o, notes: notes,
+          apply: function(target){
+            if(target && zoneOf(o, target) === "手札"){
+              removeFromZone(o, target);
+              resetInst(target);
+              opPl.deck.push(target);
+            }
+            if(--toDeckLeft <= 0 && opPl.deck.length) shuffle(opPl.deck);
+            return target
+              ? (o === YOU ? "" : "相手の") + "「" + cardOf(target).name +
+                "」が山札に戻った"
+              : null;
+          }
+        });
+      }
+      break;
+    }
+    case "buffSelfPerBenchObject": {
+      var objCount = pl.bench.filter(function(x){
+        return isObject(cardOf(x));
+      }).length;
+      if(!isObject(cardOf(inst))) inst.atkBonus += objCount;
+      hpUpInst(inst, objCount);
+      notes.push("オブジェクト" + objCount + "枚分、火力・体力+" + objCount);
+      break;
+    }
+    case "transformCopyOwnField": {
+      /* 自分の場のカードを1枚選び、このカードを変化させる */
+      var copyCands = choiceCandidates(p, pl.bench.slice(), "待機", "自分の待機")
+        .concat(pl.field
+          ? choiceCandidates(p, [pl.field], "戦場", "自分の戦場") : [])
+        .filter(function(cand){
+          return cand.inst !== inst && !isSpell(cardOf(cand.inst));
+        });
+      var autoCopy = pickStrongest(copyCands.filter(function(cand){
+        return !isObject(cardOf(cand.inst));
+      }).map(function(cand){ return cand.inst; }));
+      var offeredCopy = offerChoice({
+        chooser: p, sourceInst: inst, title: "変化先のカードを選ぶ",
+        prompt: "自分の場のこのカード以外のカード1枚を選び、このカードをそのカードに変化させる",
+        waitPrompt: "相手が変化先のカードを選んでいます…",
+        candidates: copyCands,
+        autoTarget: autoCopy, autoOwner: p, notes: notes,
+        apply: function(target){
+          if(!target) return "変化先なし";
+          var copyCard = cardOf(target);
+          inst.cardId = copyCard.id;
+          resetInst(inst);
+          return "「" + copyCard.name + "」に変化した";
+        }
+      });
+      if(!offeredCopy) notes.push("変化先なし");
+      break;
+    }
+    case "addNamedToGrave": {
+      var graveNamed = cardByName(op.name);
+      if(graveNamed){
+        for(var gi=0; gi<op.n; gi++) pl.grave.push(newInst(graveNamed));
+        notes.push("墓地に「" + op.name + "」×" + op.n + "を追加した");
+      }
+      break;
+    }
+    case "lifeCostFullHeal":
+      loseLife(p, op.n, notes);
+      notes.push("自分のライフ-" + op.n);
+      if(inst.hp < maxHpOf(inst)) inst.hp = maxHpOf(inst);
+      checkLife(p);
+      break;
+    case "sacrificeHandTribeReturn": {
+      /* 人造人間：手札のランダムな〈ヒューマン〉1枚を破壊する。
+         破壊できたらこのカードは手札に戻る（手札にいなければ
+         そのまま破壊される）。旧来の「選び、破壊してもよい」
+         形（random なし）も同じ op で処理する */
+      list = pl.hand.filter(function(x){ return cardOf(x).tribe === op.tribe; });
+      if(!list.length){ notes.push("手札に" + op.tribe + "なし"); break; }
+      if(op.random){
+        var sacrificeTarget = pickRandomFrom(list);
+        notes.push("手札の「" + cardOf(sacrificeTarget).name +
+          "」を破壊した");
+        destroyInst(p, sacrificeTarget, {destroyer:p});
+        if(!G.over &&
+           (zoneOf(p, inst) === "戦場" || zoneOf(p, inst) === "待機")){
+          returnToHand(p, inst, false);
+          notes.push("「" + cardOf(inst).name + "」は手札に戻った");
+        }
+        break;
+      }
+      offerChoice({
+        chooser: p, sourceInst: inst, title: "破壊するカードを選ぶ",
+        prompt: "手札の" + op.tribe + "1枚を選び破壊すると、このカードは手札に戻る",
+        waitPrompt: "相手が破壊するカードを選んでいます…",
+        candidates: choiceCandidates(p, list, "手札", "自分の手札"),
+        cancelLabel: "破壊しない",
+        autoTarget: list.slice().sort(function(a,b){
+          return instValue(a) - instValue(b);
+        })[0],
+        autoOwner: p, notes: notes,
+        apply: function(target){
+          if(!target) return "破壊しなかった";
+          var msg = "手札の「" + cardOf(target).name + "」を破壊した";
+          destroyInst(p, target, {destroyer:p});
+          if(zoneOf(p, inst) === "戦場" || zoneOf(p, inst) === "待機"){
+            returnToHand(p, inst, false);
+            msg += "／「" + cardOf(inst).name + "」は手札に戻った";
+          }
+          return msg;
+        }
+      });
+      break;
+    }    case "swapOppBenchField": {
+      /* 相手の待機の〈オブジェクト〉以外を1枚選び、相手の戦場と入れ替える。
+         戦場が空なら、そのカードが戦場に出る。 */
+      list = opPl.bench.filter(function(x){
+        return !isObject(cardOf(x)) && !isSpell(cardOf(x));
+      });
+      var offeredSwap = offerChoice({
+        chooser: p, sourceInst: inst, title: "入れ替えるカードを選ぶ",
+        prompt: "相手の待機の〈オブジェクト〉以外のカード1枚を選び、相手の戦場のカードと入れ替える",
+        waitPrompt: "相手が入れ替えるカードを選んでいます…",
+        candidates: choiceCandidates(o, list, "待機", "相手の待機"),
+        autoTarget: pickStrongest(list), autoOwner: o, notes: notes,
+        apply: function(target){
+          if(!target || zoneOf(o, target) !== "待機") return "対象なし";
+          var oppFieldCard = opPl.field;
+          removeFromZone(o, target);
+          if(oppFieldCard){
+            removeFromZone(o, oppFieldCard);
+            placeOnBench(opPl, oppFieldCard);
+          }
+          target.faceDown = false;
+          opPl.field = target;
+          var msg = "「" + cardOf(target).name + "」が戦場に出た" +
+            (oppFieldCard ? "／「" + cardOf(oppFieldCard).name + "」は待機へ" : "");
+          var moveMsg = fireMoveTriggers(o, target, "待機", "戦場", {});
+          if(moveMsg) msg += "／" + moveMsg;
+          if(oppFieldCard && zoneOf(o, oppFieldCard) === "待機"){
+            var backMsg = fireMoveTriggers(o, oppFieldCard, "戦場", "待機", {});
+            if(backMsg) msg += "／" + backMsg;
+          }
+          return msg;
+        }
+      });
+      if(!offeredSwap) notes.push("対象なし");
+      break;
+    }
+
+    case "returnOwnBenchOne": {
+      /* 自分の待機のカードを1枚選んで手札に戻す（ペガサス／U.F.O）。
+         このカード自身は対象にしない。CPUは召喚の効果が強い
+         待機カードを自動で選んで再利用する。 */
+      list = pl.bench.filter(function(x){ return x !== inst; });
+      var offeredReturn = offerChoice({
+        chooser: p, sourceInst: inst, title: "手札に戻すカードを選ぶ",
+        prompt: "自分の待機のこのカード以外のカード1枚を選び、手札に戻す",
+        waitPrompt: "相手が手札に戻すカードを選んでいます…",
+        candidates: choiceCandidates(p, list, "待機", "自分の待機"),
+        autoTarget: list.slice().sort(function(a,b){
+          return effectValue(cardOf(b)) - effectValue(cardOf(a)) ||
+                 instValue(b) - instValue(a);
+        })[0] || null,
+        autoOwner: p, notes: notes,
+        apply: function(target){
+          if(!target || zoneOf(p, target) !== "待機") return "対象なし";
+          returnToHand(p, target, false);
+          return "「" + cardOf(target).name + "」を手札に戻した";
+        }
+      });
+      if(!offeredReturn) notes.push("対象なし");
+      break;
+    }
+    case "dmgAllFieldBenchBoth": {
+      /* 戦場と待機のすべて（自分側も含む）にダメージ */
+      var allTargets = [];
+      if(opPl.field) allTargets.push([o, opPl.field]);
+      opPl.bench.slice().forEach(function(x){ allTargets.push([o, x]); });
+      pl.bench.slice().forEach(function(x){ allTargets.push([p, x]); });
+      if(pl.field) allTargets.push([p, pl.field]);
+      allTargets.forEach(function(pair){
+        if(!G.over && zoneOf(pair[0], pair[1]))
+          damageInst(pair[0], pair[1], op.n, {destroyer:p, sourceUid:inst.uid});
+      });
+      break;
+    }
+    case "copyOppFieldStats":
+      if(opPl.field){
+        noteTarget(opPl.field);
+        inst.atkBonus = effAtk(opPl.field) - cardOf(inst).atk;
+        inst.hp = Math.max(0, opPl.field.hp);
+        inst.maxHp = Math.max(baseMaxHpOf(inst),
+          inst.hp - (inst.campfireHpBonus || 0));
+        inst.damaged = false;
+        notes.push("火力" + effAtk(inst) + "・体力" + inst.hp + "になった");
+      } else notes.push("相手の戦場にカードなし");
+      break;
+    case "slimeBucket": {
+      /* 両者の場の、名前に『スライム』を含むカードすべてを
+         消滅させ、体力の合計を持つ『ボススライム』を勾玉を
+         支払わずに自分の戦場に出陣する */
+      var bucketHp = 0, bucketCount = 0;
+      [p, o].forEach(function(side){
+        var sidePl = G.players[side];
+        sidePl.bench.concat(sidePl.field ? [sidePl.field] : [])
+          .filter(function(x){ return cardOf(x).name.indexOf(op.namePart) >= 0; })
+          .forEach(function(x){
+            b
