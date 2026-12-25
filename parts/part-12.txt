@@ -1,0 +1,937 @@
+:"deploy", uid:buid});
+      return;
+    }
+    renderBattle(); /* 失敗時も前の演出を画面から消す */
+    var inst = G.players[YOU].bench.find(function(x){ return x.uid===buid; });
+    if(inst && inst.cannotDeploySerial === G.turnSerial)
+      flashHint("そのカードはこのターン出陣できない！");
+    else if(inst && isObject(cardOf(inst)) && !inst.canDeploy)
+      flashHint("オブジェクトは出陣できない！待機に置いて使うカードだよ。");
+    else if(G.players[YOU].field) flashHint("戦場は1枚まで！すでにカードがいます。");
+    else if(inst && G.players[YOU].magatama < deployCostOf(cardOf(inst), YOU, inst))
+      flashHint("勾玉が足りない！（必要" + deployCostOf(cardOf(inst), YOU, inst) + "／所持" + G.players[YOU].magatama + "）");
+  }
+});
+var hintTimer = null;
+function flashHint(text){
+  playSe("error");
+  var panel = $("action-panel");
+  var inst = panel.querySelector(".instruction");
+  if(!inst){
+    /* 準備フェーズには説明文がないので、注意メッセージ用の行を
+       一時的に作ってボタンの上に出す（時間切れの再描画で消える） */
+    inst = document.createElement("p");
+    inst.className = "instruction hint-bubble";
+    inst.setAttribute("aria-live", "polite");
+    panel.insertBefore(inst, panel.firstChild);
+  }
+  inst.classList.add("hint-bubble");
+  inst.innerHTML = '<span style="color:var(--bad)">' + notationHTML(text) + '</span>';
+  clearTimeout(hintTimer);
+  hintTimer = setTimeout(function(){ if(G && !G.over) renderBattle(); }, 1600);
+}
+
+var surrenderArmed = false, surrenderTimer = null;
+function resetSurrender(){
+  surrenderArmed = false;
+  clearTimeout(surrenderTimer);
+  var btn = $("btn-surrender");
+  btn.textContent = "投了";
+  btn.classList.remove("armed");
+}
+$("btn-surrender").addEventListener("click", function(){
+  if(G && G.over){ leaveBattleTo("title"); return; }
+  if(!surrenderArmed){
+    surrenderArmed = true;
+    this.textContent = "本当に投了？";
+    this.classList.add("armed");
+    surrenderTimer = setTimeout(resetSurrender, 3000);
+    return;
+  }
+  resetSurrender();
+  if(battleMode === "online"){
+    /* 相手に投了を伝え、結果画面を出す（再戦・退出はそこで選ぶ） */
+    sendOnline({t:"surrender"});
+    gameOver(CPU, "投了しました。");
+    return;
+  }
+  leaveBattleTo("title");
+});
+
+/* ================= Card detail (0.6s long-press only) =================
+   短押しは召喚・出陣などの操作（移動できないときは注意メッセージ）。
+   ホバーやフォーカスでは詳細を出さない。タップで合成される
+   mouseover / focusin で詳細が開いて注意メッセージを隠すため。 */
+var detailEl = $("card-detail");
+var detailUid = null;
+var LONG_PRESS_MS = 600;
+var longPressTimer = null, longPressStart = null, longPressPointerId = null;
+var longPressEl = null, longPressFired = false, suppressClickUntil = 0;
+
+function showCardDetail(cardEl){
+  var card = CARD_BY_ID[cardEl.getAttribute("data-card-id")];
+  if(!card) return;
+  var hp = +cardEl.getAttribute("data-card-hp");
+  if(isNaN(hp)) hp = card.hp;
+  var maxHp = +cardEl.getAttribute("data-card-maxhp");
+  if(isNaN(maxHp)) maxHp = card.hp;
+  var atk = +cardEl.getAttribute("data-card-atk");
+  if(isNaN(atk)) atk = card.atk;
+  var cost = +cardEl.getAttribute("data-card-cost");
+  if(isNaN(cost)) cost = card.cost;
+  var detailColor = cardEl.getAttribute("data-effective-color") || card.color;
+  detailEl.innerHTML =
+    '<div class="detail-card-wrap">' + cardHTML(card, {hp:hp, maxHp:maxHp, atk:atk, cost:cost, color:detailColor}) + '</div>' +
+    '<div class="detail-name">' + esc(card.name) + '</div>' +
+    '<p class="detail-stats">' + (CARD_COLORS[detailColor] || cardColorLabel(card)) + '・' + esc(card.tribe) +
+    '<br>魔力' + cost + (cost !== card.cost ? '（元' + card.cost + '）' : '') + '・' + ATK_SVG + atk + (atk !== card.atk ? '（元' + card.atk + '）' : '') +
+    '・' + HP_SVG + hp + (hp !== maxHp || maxHp !== card.hp ? '（最大' + maxHp + '）' : '') + '</p>' +
+    '<p class="detail-effect">' + (card.effect ? effectHTML(card.effect) : '効果なし') +
+    (cardEl.getAttribute("data-drug")
+      ? '<br>薬物投与：敗北：このカードを破壊する。'
+      : '') +
+    (cardEl.getAttribute("data-parasite")
+      ? '<br>寄生虫：破壊（待機）：破壊されたあと、その場所に' +
+        '『寄生虫』を置く。'
+      : '') + '</p>';
+  detailEl.classList.add("show");
+  detailUid = cardEl.getAttribute("data-uid");
+  var r = cardEl.getBoundingClientRect();
+  var w = detailEl.offsetWidth, h = detailEl.offsetHeight, gap = 10;
+  var x, y, side = true;
+  if(r.right + gap + w <= window.innerWidth - 6) x = r.right + gap;
+  else if(r.left - gap - w >= 6) x = r.left - gap - w;
+  else { side = false; x = Math.max(6, Math.min(window.innerWidth - w - 6, r.left + r.width / 2 - w / 2)); }
+  if(side) y = r.top + r.height / 2 - h / 2;
+  else y = (r.top - h - gap >= 6) ? r.top - h - gap : r.bottom + gap;
+  y = Math.max(6, Math.min(window.innerHeight - h - 6, y));
+  detailEl.style.left = x + "px";
+  detailEl.style.top = y + "px";
+}
+function hideCardDetail(){
+  detailEl.classList.remove("show");
+  detailUid = null;
+}
+function refreshCardDetail(){
+  if(!detailEl.classList.contains("show")) return;
+  var c = detailUid &&
+    document.querySelector('.card[data-uid="' + detailUid + '"]');
+  if(c) showCardDetail(c);
+  else hideCardDetail();
+}
+function detailCardOf(e){
+  var c = e.target && e.target.closest ? e.target.closest(".card") : null;
+  return (c && !detailEl.contains(c)) ? c : null;
+}
+function cancelLongPress(){
+  clearTimeout(longPressTimer); longPressTimer = null;
+  if(longPressEl) longPressEl.classList.remove("pressing");
+  longPressEl = null; longPressStart = null;
+  longPressPointerId = null; longPressFired = false;
+}
+document.addEventListener("pointerdown", function(e){
+  if(e.isPrimary === false || (e.pointerType === "mouse" && e.button !== 0)) return;
+  if(longPressPointerId !== null) return;
+  var c = detailCardOf(e);
+  /* 前の詳細が残っていると短押し時の注意メッセージを隠すので、押した時点で閉じる */
+  hideCardDetail();
+  if(!c) return;
+  longPressPointerId = e.pointerId;
+  longPressEl = c;
+  longPressFired = false;
+  longPressStart = {x:e.clientX, y:e.clientY};
+  c.classList.add("pressing");
+  longPressTimer = setTimeout(function(){
+    longPressTimer = null;
+    longPressFired = true;
+    /* 長押し中に再描画されていたら、現在のカード要素で表示する */
+    var uid = c.getAttribute("data-uid");
+    var fresh = uid && document.querySelector('.card[data-uid="' + uid + '"]');
+    showCardDetail(fresh || c);
+  }, LONG_PRESS_MS);
+});
+document.addEventListener("pointermove", function(e){
+  if(e.pointerId !== longPressPointerId || !longPressStart || longPressFired) return;
+  if(Math.hypot(e.clientX - longPressStart.x, e.clientY - longPressStart.y) > 12)
+    cancelLongPress();
+});
+["pointerup","pointercancel"].forEach(function(ev){
+  document.addEventListener(ev, function(e){
+    if(e.pointerId !== longPressPointerId) return;
+    /* 長押しで詳細を開いたら、指を離したときのクリックで
+       召喚・出陣などの操作が起きないようにする（何秒押していても） */
+    if(longPressFired) suppressClickUntil = Date.now() + 500;
+    cancelLongPress();
+  });
+});
+window.addEventListener("blur", cancelLongPress);
+document.addEventListener("click", function(e){
+  if(Date.now() < suppressClickUntil && detailCardOf(e)){
+    e.preventDefault(); e.stopPropagation();
+  }
+}, true);
+document.addEventListener("contextmenu", function(e){
+  if(detailCardOf(e)) e.preventDefault();
+});
+
+/* ================= Online battle （合言葉＋暗号ファイル／WebRTC） =================
+   仲介サーバーなしの直接接続。ホストが合言葉で暗号化した招待ファイル
+   （SDP offer）を渡し、ゲストが合言葉で開いて返信ファイル（SDP answer）
+   を返し、ホストが読み込むと DataChannel が開く。
+   対戦の同期は「操作だけを送る」方式：接続時に両者のデッキと乱数の種を
+   交換し、両端末が同じ盤面を再現する。ランダムな結果は種つき乱数
+   （battleRandom）で一致し、墓地選択などの判断も操作として送る。
+   操作には適用直後の盤面ハッシュを付け、ずれを検出できるようにする。 */
+var online = null;      /* 接続セッション（未接続時は null） */
+var onlineRole = "host";
+var onlineBusy = false;
+var ONLINE_PROTO = 1;
+var ONLINE_ICE_SERVERS = [
+  {urls:["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"]},
+  {urls:["stun:stun.cloudflare.com:3478"]}
+];
+
+function setOnlineStatus(text, cls){
+  var el = $("online-status");
+  if(!el) return;
+  el.textContent = text;
+  el.className = "online-status" + (cls ? " " + cls : "");
+}
+function renderOnlineDeckStatus(){
+  var el = $("online-deck-status");
+  if(!el) return;
+  var total = deckTotal(deckCounts);
+  el.innerHTML = deckValid(deckCounts)
+    ? "現在のデッキ：" + total + " / 30枚（対戦可能）"
+    : '現在のデッキ：' + total + ' / 30枚 <span class="warn">— 30枚・2色以内にすると対戦できます</span>';
+}
+function setOnlineBusy(busy){
+  onlineBusy = busy;
+  ["btn-host-create","btn-host-connect","btn-guest-accept"].forEach(function(id){
+    var el = $(id);
+    if(el) el.disabled = busy;
+  });
+}
+function onlinePassphrase(){
+  return $("online-pass").value;
+}
+/* 合言葉・デッキ・対応環境を確認する。問題があれば理由を表示して null */
+function checkOnlineReady(){
+  if(!window.RTCPeerConnection){
+    setOnlineStatus("このブラウザはWebRTCに対応していないため、オンライン対戦ができません。", "err");
+    return null;
+  }
+  if(!window.crypto || !crypto.subtle){
+    setOnlineStatus("暗号化が使える環境（httpsで開いたページなど）で開いてください。", "err");
+    return null;
+  }
+  var pass = onlinePassphrase();
+  if(pass.length < 4){
+    setOnlineStatus("合言葉を4文字以上入れてください（2人とも同じもの）。", "err");
+    $("online-pass").focus();
+    return null;
+  }
+  if(!deckValid(deckCounts)){
+    setOnlineStatus("デッキが完成していません。30枚・2色以内に組んでから対戦してください。", "err");
+    renderOnlineDeckStatus();
+    return null;
+  }
+  return pass;
+}
+
+/* ----- 合言葉による暗号化（PBKDF2 + AES-GCM） ----- */
+function bytesToB64(bytes){
+  var s = "";
+  for(var i=0;i<bytes.length;i+=0x8000)
+    s += String.fromCharCode.apply(null, bytes.subarray(i, i+0x8000));
+  return btoa(s);
+}
+function b64ToBytes(b64){
+  var bin = atob(String(b64).replace(/\s+/g, ""));
+  var bytes = new Uint8Array(bin.length);
+  for(var i=0;i<bin.length;i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+function deriveOnlineKey(pass, salt, iterations){
+  return crypto.subtle.importKey(
+    "raw", new TextEncoder().encode(pass), "PBKDF2", false, ["deriveKey"]
+  ).then(function(baseKey){
+    return crypto.subtle.deriveKey(
+      {name:"PBKDF2", salt:salt, iterations:iterations, hash:"SHA-256"},
+      baseKey, {name:"AES-GCM", length:256}, false, ["encrypt","decrypt"]);
+  });
+}
+var ONLINE_PBKDF2_ITERATIONS = 210000;
+function encryptOnlinePayload(kind, payload, pass){
+  var salt = crypto.getRandomValues(new Uint8Array(16));
+  var iv = crypto.getRandomValues(new Uint8Array(12));
+  return deriveOnlineKey(pass, salt, ONLINE_PBKDF2_ITERATIONS).then(function(key){
+    return crypto.subtle.encrypt(
+      {name:"AES-GCM", iv:iv}, key,
+      new TextEncoder().encode(JSON.stringify(payload)));
+  }).then(function(cipher){
+    return JSON.stringify({
+      app:"shiranee-online", v:1, kind:kind,
+      kdf:{name:"PBKDF2", hash:"SHA-256",
+           iterations:ONLINE_PBKDF2_ITERATIONS, salt:bytesToB64(salt)},
+      cipher:{name:"AES-GCM", iv:bytesToB64(iv)},
+      data:bytesToB64(new Uint8Array(cipher))
+    }, null, 2);
+  });
+}
+function decryptOnlinePayload(text, kind, pass){
+  var file;
+  try{ file = JSON.parse(String(text).trim()); }
+  catch(e){ throw new Error("ファイルの形式が違います。招待／返信ファイルの中身をそのまま読み込んでください。"); }
+  if(!file || file.app !== "shiranee-online" || file.v !== 1 ||
+     !file.kdf || !file.cipher || typeof file.data !== "string")
+    throw new Error("これは対戦用の暗号ファイルではありません。");
+  if(file.kind !== kind)
+    throw new Error(kind === "invite"
+      ? "これは招待ファイルではありません（返信ファイルのようです）。"
+      : "これは返信ファイルではありません（招待ファイルのようです）。");
+  var iterations = file.kdf.iterations;
+  if(!Number.isInteger(iterations) || iterations < 10000 || iterations > 2000000)
+    throw new Error("ファイルが壊れているようです。作り直してもらってください。");
+  var salt, iv, data;
+  try{
+    salt = b64ToBytes(file.kdf.salt);
+    iv = b64ToBytes(file.cipher.iv);
+    data = b64ToBytes(file.data);
+  }catch(e){ throw new Error("ファイルが壊れているようです。作り直してもらってください。"); }
+  if(salt.length < 8 || iv.length < 8 || !data.length)
+    throw new Error("ファイルが壊れているようです。作り直してもらってください。");
+  return deriveOnlineKey(pass, salt, iterations).then(function(key){
+    return crypto.subtle.decrypt({name:"AES-GCM", iv:iv}, key, data);
+  }).then(function(plain){
+    try{ return JSON.parse(new TextDecoder().decode(plain)); }
+    catch(e){ throw new Error("ファイルの中身が壊れているようです。作り直してもらってください。"); }
+  }, function(){
+    throw new Error("開けませんでした。合言葉が違うか、ファイルが壊れています。");
+  });
+}
+
+/* ----- ファイルの保存・コピー・読み込み ----- */
+function downloadOnlineText(filename, text){
+  var blob = new Blob([text + "\n"], {type:"application/json;charset=utf-8"});
+  var a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function(){ URL.revokeObjectURL(a.href); }, 2000);
+}
+function copyOnlineText(textareaId, label){
+  var ta = $(textareaId);
+  ta.select();
+  var done = function(){
+    setOnlineStatus(label + "の中身をコピーしました。相手に送ってください（合言葉は別に伝えること）。", "ok");
+  };
+  var fail = function(){
+    setOnlineStatus("コピーできませんでした。中身を選択して手動でコピーしてください。", "err");
+  };
+  if(navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(ta.value).then(done, function(){
+      try{ document.execCommand("copy"); done(); }catch(e){ fail(); }
+    });
+  else{
+    try{ document.execCommand("copy"); done(); }catch(e){ fail(); }
+  }
+}
+function readOnlineFile(file){
+  if(file.text) return file.text();
+  return new Promise(function(resolve, reject){
+    var reader = new FileReader();
+    reader.onload = function(){ resolve(String(reader.result || "")); };
+    reader.onerror = function(){ reject(new Error("ファイルを読めませんでした。")); };
+    reader.readAsText(file);
+  });
+}
+function bindOnlineFileInput(inputId, textareaId, label){
+  $(inputId).addEventListener("change", function(){
+    var file = this.files && this.files[0];
+    if(!file) return;
+    readOnlineFile(file).then(function(text){
+      $(textareaId).value = text.trim();
+      setOnlineStatus(label + "を読み込みました。合言葉を確認してボタンを押してください。", "ok");
+    }, function(err){
+      setOnlineStatus(err.message || "ファイルを読めませんでした。", "err");
+    });
+  });
+}
+
+/* ----- 接続セッション ----- */
+function clearOnlineOutputs(){
+  $("host-out").hidden = true;
+  $("guest-out").hidden = true;
+  $("host-invite-text").value = "";
+  $("guest-answer-text").value = "";
+}
+function endOnlineSession(sendLeave){
+  if(online){
+    online.intentionalClose = true;
+    if(sendLeave) sendOnline({t:"leave"});
+    if(online.pumpTimer) clearInterval(online.pumpTimer);
+    try{ if(online.dc) online.dc.close(); }catch(e){}
+    try{ if(online.pc) online.pc.close(); }catch(e){}
+    online = null;
+  }
+  battleMode = "single";
+  YOU = 0; CPU = 1;
+  battleRngActive = false;
+}
+function resetOnlineLobby(){
+  endOnlineSession(false);
+  clearOnlineOutputs();
+  $("host-answer-text").value = "";
+  $("guest-invite-text").value = "";
+  $("host-answer-file").value = "";
+  $("guest-invite-file").value = "";
+}
+function newOnlineSession(role){
+  endOnlineSession(false);
+  var pc = new RTCPeerConnection({iceServers:ONLINE_ICE_SERVERS});
+  online = {
+    role:role, pc:pc, dc:null, queue:[], decks:null, myIndex:role==="host"?0:1,
+    remoteDeck:null, started:false, rematchLocal:false, rematchRemote:false,
+    remoteLeft:false, dead:false, intentionalClose:false, pumping:false,
+    pumpTimer:null
+  };
+  pc.onconnectionstatechange = function(){
+    if(!online || online.pc !== pc || online.intentionalClose) return;
+    if(pc.connectionState === "failed" || pc.connectionState === "closed")
+      handleOnlineDisconnect();
+  };
+  if(role === "host"){
+    setupOnlineDataChannel(pc.createDataChannel("game", {ordered:true}));
+  } else {
+    pc.ondatachannel = function(e){ setupOnlineDataChannel(e.channel); };
+  }
+  return online;
+}
+function setupOnlineDataChannel(dc){
+  if(!online) return;
+  online.dc = dc;
+  dc.onopen = function(){
+    if(!online || online.dc !== dc) return;
+    setOnlineStatus("接続できました！デッキを交換しています…", "ok");
+    sendOnline({t:"hello", proto:ONLINE_PROTO, cards:CARDS.length,
+                deck:deckCounts.slice()});
+  };
+  dc.onmessage = function(e){
+    var msg;
+    try{ msg = JSON.parse(e.data); }catch(err){ return; }
+    handleOnlineMessage(msg);
+  };
+  dc.onclose = function(){
+    if(!online || online.dc !== dc || online.intentionalClose) return;
+    handleOnlineDisconnect();
+  };
+  dc.onerror = function(){
+    if(!online || online.intentionalClose) return;
+    setOnlineStatus("通信でエラーが起きました。接続が切れたら招待を作り直してください。", "err");
+  };
+}
+function waitIceGathering(pc){
+  if(pc.iceGatheringState === "complete") return Promise.resolve();
+  return new Promise(function(resolve){
+    var done = false, graceTimer = null;
+    function finish(){
+      if(done) return;
+      done = true;
+      clearTimeout(graceTimer);
+      pc.removeEventListener("icegatheringstatechange", onState);
+      pc.removeEventListener("icecandidate", onCandidate);
+      resolve();
+    }
+    function onState(){
+      if(pc.iceGatheringState === "complete") finish();
+    }
+    function onCandidate(e){
+      /* 外部から届く候補（srflx/relay）が取れたら、残りを待たずに進む */
+      if(e.candidate && / typ (srflx|relay)/.test(e.candidate.candidate || "") &&
+         !graceTimer)
+        graceTimer = setTimeout(finish, 800);
+    }
+    pc.addEventListener("icegatheringstatechange", onState);
+    pc.addEventListener("icecandidate", onCandidate);
+    var sdp = pc.localDescription ? pc.localDescription.sdp : "";
+    if(/ typ (srflx|relay)/.test(sdp)) graceTimer = setTimeout(finish, 800);
+    /* 候補が集まりきらなくても、集まった分で接続を試みる */
+    setTimeout(finish, 6000);
+  });
+}
+/* 接続先候補が1つもないSDPは、渡しても絶対につながらない */
+function requireIceCandidates(pc){
+  var sdp = pc.localDescription ? pc.localDescription.sdp : "";
+  if(sdp.indexOf("a=candidate:") < 0)
+    throw new Error("接続先の候補が見つかりませんでした。インターネット接続を確認して、もう一度試してください。");
+}
+/* ホストが返信を読み込んでも一定時間つながらなければ、
+   古い招待への返信や回線相性の可能性を案内する */
+function armOnlineConnectTimeout(session){
+  setTimeout(function(){
+    if(online !== session || session.started || session.intentionalClose) return;
+    if(session.dc && session.dc.readyState === "open") return;
+    setOnlineStatus("まだ接続できていません。古い招待ファイルへの返信だったり、回線の組み合わせで直接つながれなかったりする可能性があります。招待ファイルを作り直して、最初からやり直してください。", "err");
+  }, 30000);
+}
+function validDeckCounts(counts){
+  return Array.isArray(counts) && counts.length === CARDS.length &&
+    counts.every(function(n,i){ return Number.isInteger(n) && n >= 0 && n <= maxCopiesOf(CARDS[i]); }) &&
+    deckValid(counts);
+}
+function randomSeed(){
+  var buf = new Uint32Array(1);
+  crypto.getRandomValues(buf);
+  return buf[0] >>> 0;
+}
+function beginOnlineBattle(seed, decks, myIndex){
+  if(!online) return;
+  online.decks = decks;
+  online.myIndex = myIndex;
+  online.started = true;
+  online.queue = [];
+  online.rematchLocal = false;
+  online.rematchRemote = false;
+  online.remoteLeft = false;
+  hideOverlay();
+  setOnlineStatus("対戦開始！", "ok");
+  startBattle({mode:"online", seed:seed, decks:decks, myIndex:myIndex});
+  if(online.pumpTimer) clearInterval(online.pumpTimer);
+  online.pumpTimer = setInterval(pumpOnlineQueue, 250);
+}
+function handleOnlineMessage(msg){
+  if(!online || !msg || typeof msg.t !== "string") return;
+  switch(msg.t){
+    case "hello": {
+      if(msg.proto !== ONLINE_PROTO || msg.cards !== CARDS.length){
+        setOnlineStatus("相手とバージョンが合いません。2人とも同じ最新版で開き直してください。", "err");
+        resetOnlineLobby();
+        return;
+      }
+      if(!validDeckCounts(msg.deck)){
+        setOnlineStatus("相手のデッキが不正なため、対戦を始められませんでした。", "err");
+        resetOnlineLobby();
+        return;
+      }
+      online.remoteDeck = msg.deck.slice();
+      if(online.role === "host" && !online.started){
+        var decks = [deckCounts.slice(), online.remoteDeck];
+        var seed = randomSeed();
+        sendOnline({t:"start", seed:seed, decks:decks});
+        beginOnlineBattle(seed, decks, 0);
+      } else {
+        setOnlineStatus("相手のデッキを受け取りました。対戦開始を待っています…", "ok");
+      }
+      break;
+    }
+    case "start": {
+      if(online.role !== "guest") return;
+      if(!Array.isArray(msg.decks) || msg.decks.length !== 2 ||
+         !validDeckCounts(msg.decks[0]) || !validDeckCounts(msg.decks[1])){
+        setOnlineStatus("対戦開始の情報が不正でした。招待を作り直してください。", "err");
+        resetOnlineLobby();
+        return;
+      }
+      beginOnlineBattle(msg.seed >>> 0, msg.decks, 1);
+      break;
+    }
+    case "action":
+      if(msg.action && typeof msg.action.kind === "string"){
+        online.queue.push(msg.action);
+        pumpOnlineQueue();
+      }
+      break;
+    case "surrender":
+      if(battleMode === "online" && G && !G.over)
+        gameOver(YOU, "相手が投了しました。");
+      break;
+    case "rematch":
+      online.rematchRemote = true;
+      updateOnlineRematchUI();
+      maybeStartOnlineRematch();
+      break;
+    case "leave":
+      handleRemoteLeave();
+      break;
+  }
+}
+function handleRemoteLeave(){
+  if(!online) return;
+  if(battleMode === "online" && G && !G.over){
+    gameToken++;
+    clearChoices();
+    showOverlay(
+      '<h2 style="font-size:1.7rem">相手が退出しました</h2>' +
+      '<p>対戦はここで終了です。</p>' +
+      '<div class="btn-row"><button class="btn red big" id="ov-leave-title">タイトルへ</button></div>', true);
+    $("ov-leave-title").addEventListener("click", function(){ leaveBattleTo("title"); });
+  } else if(battleMode === "online" && G && G.over){
+    online.remoteLeft = true;
+    updateOnlineRematchUI();
+  } else {
+    resetOnlineLobby();
+    setOnlineStatus("相手が退出しました。もう一度やる場合は招待を作り直してください。", "err");
+  }
+}
+function handleOnlineDisconnect(){
+  if(!online || online.intentionalClose) return;
+  if(battleMode === "online" && G && !G.over){
+    gameToken++;
+    clearChoices();
+    showOverlay(
+      '<h2 style="font-size:1.7rem">接続が切れました</h2>' +
+      '<p>相手との通信が途切れたため、対戦を続けられません。もう一度やる場合は招待を作り直してください。</p>' +
+      '<div class="btn-row"><button class="btn red big" id="ov-disc-title">タイトルへ</button></div>', true);
+    $("ov-disc-title").addEventListener("click", function(){ leaveBattleTo("title"); });
+    /* 結果画面の再戦ボタン等を誤って押せないよう、接続だけ先に片付ける。
+       battleMode は leaveBattleTo まで残すため、ここでは切らない。 */
+    online.dead = true;
+    online.remoteLeft = true;
+  } else if(battleMode === "online" && G && G.over){
+    online.dead = true;
+    online.remoteLeft = true;
+    updateOnlineRematchUI();
+  } else {
+    resetOnlineLobby();
+    setOnlineStatus("接続できませんでした。回線の組み合わせで直接つながれないことがあります。同じWi-Fiで試すか、招待ファイルを作り直してください。", "err");
+  }
+}
+
+/* ----- 再戦（2人とも押したら同じデッキで再戦） ----- */
+function requestOnlineRematch(){
+  if(!online || online.dead || online.remoteLeft || online.rematchLocal) return;
+  online.rematchLocal = true;
+  sendOnline({t:"rematch"});
+  updateOnlineRematchUI();
+  maybeStartOnlineRematch();
+}
+function maybeStartOnlineRematch(){
+  if(!online || !online.rematchLocal || !online.rematchRemote) return;
+  if(online.role === "host"){
+    var seed = randomSeed();
+    sendOnline({t:"start", seed:seed, decks:online.decks});
+    beginOnlineBattle(seed, online.decks, 0);
+  } else {
+    updateOnlineRematchUI();
+  }
+}
+function updateOnlineRematchUI(){
+  if(!online) return;
+  var note = $("ov-online-note");
+  var btn = $("ov-rematch");
+  var text = "";
+  if(online.remoteLeft || online.dead){
+    text = "相手は退出しました。再戦はできません。";
+    if(btn){ btn.disabled = true; btn.textContent = "もう一戦"; }
+  } else if(online.rematchLocal && online.rematchRemote){
+    text = "再戦を始めます…";
+    if(btn){ btn.disabled = true; btn.textContent = "もう一戦"; }
+  } else if(online.rematchLocal){
+    text = "相手が「もう一戦」を押すと、同じデッキで再戦が始まります。";
+    if(btn){ btn.disabled = true; btn.textContent = "相手の返事待ち…"; }
+  } else if(online.rematchRemote){
+    text = "相手がもう一戦を希望しています！";
+    if(btn){ btn.disabled = false; btn.textContent = "もう一戦する"; }
+  } else {
+    text = "2人とも「もう一戦」を押すと、同じデッキで再戦できます。";
+    if(btn){ btn.disabled = false; btn.textContent = "もう一戦"; }
+  }
+  if(note) note.textContent = text;
+}
+
+/* ----- 操作の送受信と同期 ----- */
+function sendOnline(msg){
+  if(online && online.dc && online.dc.readyState === "open"){
+    try{ online.dc.send(JSON.stringify(msg)); }catch(e){}
+  }
+}
+function onlineStateHash(){
+  if(!G) return "";
+  syncCampfireHp();
+  var parts = [G.first, G.current, G.turnCount.join(","), G.turnSerial,
+    G.placed ? 1 : 0, G.deployed ? 1 : 0,
+    G.over ? 1 : 0, G.winner == null ? "" : G.winner,
+    G.noCombatUntilSerial, (G.noAttackSerial || []).join(","),
+    G.darkUntilSerial,
+    (G.destroyedThisTurn || []).map(function(e){
+      return e.owner + ":" + e.inst.uid + ":" + e.atk;
+    }).join(",")];
+  G.players.forEach(function(pl){
+    parts.push(pl.life, pl.magatama);
+    [pl.deck, pl.hand, pl.bench, pl.field ? [pl.field] : [], pl.grave]
+      .forEach(function(zone){
+        parts.push(zone.map(function(inst){
+          return [inst.uid, inst.cardId, inst.hp, maxHpOf(inst),
+            inst.atkBonus, inst.tempAtk, inst.cannotSerial,
+            inst.cannotDeploySerial, inst.cannotSummonSerial,
+            inst.noDamageSerial, inst.costBonus || 0,
+            Object.keys(inst.worldTreeBySource || {}).sort().map(function(k){
+              return k + "=" + inst.worldTreeBySource[k];
+            }).join("."),
+            inst.defeatedByAttackDamage ? 1 : 0,
+            inst.grantedFirst ? 1 : 0, inst.grantedLast ? 1 : 0,
+            inst.turnHpApplied ? 1 : 0, inst.campfireHpBonus || 0,
+            inst.damaged ? 1 : 0,
+            inst.zeroHpAlive ? 1 : 0,
+            inst.faceDown ? 1 : 0, inst.canDeploy ? 1 : 0,
+            inst.freeDoubleApplied ? 1 : 0,
+            inst.revivedOnce ? 1 : 0, inst.reviveCount || 0,
+            inst.drugDefeat ? 1 : 0,
+            inst.parasiteSpawn ? 1 : 0,
+            inst.benchSlot == null ? -1 : inst.benchSlot].join(":");
+        }).join(","));
+      });
+  });
+  var s = parts.join("|"), h = 0x811c9dc5;
+  for(var i=0;i<s.length;i++){
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return ("0000000" + h.toString(16)).slice(-8);
+}
+function sendOnlineAction(action){
+  action.hash = onlineStateHash();
+  sendOnline({t:"action", action:action});
+}
+function canApplyOnlineAction(a){
+  if(!G || G.over) return false;
+  if(a.kind === "choice"){
+    return pendingChoices.length > 0 && choiceOpen &&
+      pendingChoices[0].player === CPU;
+  }
+  if(pendingChoices.length || choiceOpen) return false;
+  if(a.kind === "prep" || a.kind === "endPrep")
+    return G.current === CPU && G.phase === "prep";
+  if(a.kind === "endChoice")
+    return G.current === CPU && G.phase === "end";
+  return false;
+}
+/* 適用できて盤面ハッシュも合えば true。ずれていたら false */
+function applyOnlineAction(a){
+  var ok = false, hashOk = true;
+  function checkHash(){
+    if(a.hash && a.hash !== onlineStateHash()) hashOk = false;
+  }
+  if(a.kind === "prep"){
+    var fn = {destroy:destroyOwnBench, bench:handToBench, cast:castSpellFromHand,
+              direct:handToField, deploy:benchToField}[a.action];
+    G.fx = {}; /* 前の効果の演出と混ざらないよう先に消す */
+    ok = fn ? fn(CPU, a.uid) : false;
+    /* 相手の全体・ランダム攻撃の演出もタイマーで消して描き直す */
+    renderBattle();
+    checkHash();
+  } else if(a.kind === "endPrep"){
+    G.phase = "done";
+    renderBattle();
+    checkHash();
+    ok = true;
+    if(hashOk) proceedAfterPrep(gameToken);
+  } else if(a.kind === "endChoice"){
+    applyEndChoice(a.choice, a.uid, gameToken);
+    checkHash();
+    ok = true;
+  } else if(a.kind === "choice"){
+    ok = resolveChoice(a.uid, true);
+    checkHash();
+  }
+  return ok && hashOk;
+}
+function pumpOnlineQueue(){
+  if(!online || online.pumping || battleMode !== "online" || !G) return;
+  online.pumping = true;
+  try{
+    while(online && online.queue.length){
+      if(G.over){ online.queue = []; break; }
+      var a = online.queue[0];
+      if(!canApplyOnlineAction(a)) break;
+      online.queue.shift();
+      if(!applyOnlineAction(a)){
+        online.queue = [];
+        showOnlineDesync();
+        break;
+      }
+    }
+  } finally {
+    if(online) online.pumping = false;
+  }
+}
+function showOnlineDesync(){
+  showOverlay(
+    '<h2 style="font-size:1.6rem">同期がずれました</h2>' +
+    '<p>相手との盤面が一致しなくなりました。このまま続けると正しく対戦できない可能性があります。招待を作り直して最初からやり直すのがおすすめです。</p>' +
+    '<div class="btn-row">' +
+      '<button class="btn big" id="ov-desync-continue">このまま続ける</button>' +
+      '<button class="btn red big" id="ov-desync-title">タイトルへ</button>' +
+    '</div>', true);
+  $("ov-desync-continue").addEventListener("click", function(){
+    hideOverlay();
+    if(pendingChoices.length && choiceOpen){
+      choiceOpen = false;
+      openNextChoice();
+    }
+  });
+  $("ov-desync-title").addEventListener("click", function(){ leaveBattleTo("title"); });
+}
+
+/* ----- 招待・返信の作成と読み込み ----- */
+function hostCreateInvite(){
+  if(onlineBusy) return;
+  var pass = checkOnlineReady();
+  if(!pass) return;
+  setOnlineBusy(true);
+  setOnlineStatus("招待ファイルを作っています…（接続先を探しています）");
+  clearOnlineOutputs();
+  var session = newOnlineSession("host");
+  var pc = session.pc;
+  pc.createOffer().then(function(offer){
+    return pc.setLocalDescription(offer);
+  }).then(function(){
+    return waitIceGathering(pc);
+  }).then(function(){
+    if(online !== session) return null;
+    requireIceCandidates(pc);
+    return encryptOnlinePayload("invite",
+      {type:"offer", sdp:pc.localDescription.sdp, createdAt:Date.now()}, pass);
+  }).then(function(text){
+    if(!text || online !== session) return;
+    $("host-invite-text").value = text;
+    $("host-out").hidden = false;
+    setOnlineStatus("招待ファイルができました。ファイル（または中身）を相手に送って、返信ファイルが届くのを待ってください。合言葉はファイルとは別に伝えること。", "ok");
+  }).catch(function(err){
+    if(online === session) endOnlineSession(false);
+    setOnlineStatus("招待ファイルを作れませんでした：" + (err && err.message ? err.message : err), "err");
+  }).then(function(){ setOnlineBusy(false); });
+}
+function guestAcceptInvite(){
+  if(onlineBusy) return;
+  var pass = checkOnlineReady();
+  if(!pass) return;
+  var text = $("guest-invite-text").value.trim();
+  if(!text){
+    setOnlineStatus("招待ファイルを選ぶか、中身を貼り付けてください。", "err");
+    return;
+  }
+  setOnlineBusy(true);
+  setOnlineStatus("招待ファイルを開いています…");
+  clearOnlineOutputs();
+  var session = null;
+  Promise.resolve().then(function(){
+    return decryptOnlinePayload(text, "invite", pass);
+  }).then(function(payload){
+    if(!payload || payload.type !== "offer" || typeof payload.sdp !== "string" ||
+       payload.sdp.indexOf("v=0") < 0)
+      throw new Error("招待ファイルの中身が不正です。作り直してもらってください。");
+    session = newOnlineSession("guest");
+    return session.pc.setRemoteDescription({type:"offer", sdp:payload.sdp});
+  }).then(function(){
+    return session.pc.createAnswer();
+  }).then(function(answer){
+    return session.pc.setLocalDescription(answer);
+  }).then(function(){
+    setOnlineStatus("返信ファイルを作っています…（接続先を探しています）");
+    return waitIceGathering(session.pc);
+  }).then(function(){
+    if(online !== session) return null;
+    requireIceCandidates(session.pc);
+    return encryptOnlinePayload("answer",
+      {type:"answer", sdp:session.pc.localDescription.sdp, createdAt:Date.now()}, pass);
+  }).then(function(answerText){
+    if(!answerText || online !== session) return;
+    $("guest-answer-text").value = answerText;
+    $("guest-out").hidden = false;
+    setOnlineStatus("返信ファイルができました。ホストに送り返してください。ホストが読み込むと接続できて、自動で対戦が始まります。この画面のまま待ってください。", "ok");
+  }).catch(function(err){
+    if(session && online === session) endOnlineSession(false);
+    setOnlineStatus(err && err.message ? err.message : String(err), "err");
+  }).then(function(){ setOnlineBusy(false); });
+}
+function hostConnectAnswer(){
+  if(onlineBusy) return;
+  var pass = checkOnlineReady();
+  if(!pass) return;
+  if(!online || online.role !== "host" || !online.pc.localDescription){
+    setOnlineStatus("先に招待ファイルを作ってください。", "err");
+    return;
+  }
+  if(online.pc.remoteDescription){
+    setOnlineStatus("返信ファイルは読み込み済みです。接続を待っています…");
+    return;
+  }
+  var text = $("host-answer-text").value.trim();
+  if(!text){
+    setOnlineStatus("返信ファイルを選ぶか、中身を貼り付けてください。", "err");
+    return;
+  }
+  var session = online;
+  setOnlineBusy(true);
+  setOnlineStatus("返信ファイルを開いています…");
+  Promise.resolve().then(function(){
+    return decryptOnlinePayload(text, "answer", pass);
+  }).then(function(payload){
+    if(online !== session) return null;
+    if(!payload || payload.type !== "answer" || typeof payload.sdp !== "string" ||
+       payload.sdp.indexOf("v=0") < 0)
+      throw new Error("返信ファイルの中身が不正です。作り直してもらってください。");
+    return session.pc.setRemoteDescription({type:"answer", sdp:payload.sdp});
+  }).then(function(){
+    if(online !== session) return;
+    setOnlineStatus("返信を読み込みました。相手と直接つながるのを待っています…");
+    armOnlineConnectTimeout(session);
+  }).catch(function(err){
+    setOnlineStatus(err && err.message ? err.message : String(err), "err");
+  }).then(function(){ setOnlineBusy(false); });
+}
+
+/* ----- オンライン画面の操作 ----- */
+function setOnlineRole(role){
+  if(role === onlineRole) return;
+  var hadSession = !!online;
+  onlineRole = role;
+  resetOnlineLobby();
+  $("tab-host").setAttribute("aria-selected", role === "host" ? "true" : "false");
+  $("tab-guest").setAttribute("aria-selected", role === "guest" ? "true" : "false");
+  $("online-host").hidden = role !== "host";
+  $("online-guest").hidden = role !== "guest";
+  setOnlineStatus(hadSession
+    ? "役割を切り替えたので、接続をリセットしました。合言葉を確認して進めてください。"
+    : "合言葉を入れて進めてください。");
+}
+$("tab-host").addEventListener("click", function(){ setOnlineRole("host"); });
+$("tab-guest").addEventListener("click", function(){ setOnlineRole("guest"); });
+$("btn-online-deck").addEventListener("click", function(){ showScreen("deck"); });
+$("btn-pass-toggle").addEventListener("click", function(){
+  var input = $("online-pass");
+  var show = input.type === "password";
+  input.type = show ? "text" : "password";
+  this.textContent = show ? "隠す" : "表示";
+  this.setAttribute("aria-pressed", show ? "true" : "false");
+});
+$("btn-host-create").addEventListener("click", hostCreateInvite);
+$("btn-host-connect").addEventListener("click", hostConnectAnswer);
+$("btn-guest-accept").addEventListener("click", guestAcceptInvite);
+$("btn-host-download").addEventListener("click", function(){
+  downloadOnlineText("magatamachi-invite.json", $("host-invite-text").value);
+  setOnlineStatus("招待ファイルを保存しました。相手に送ってください（合言葉は別に伝えること）。", "ok");
+});
+$("btn-guest-download").addEventListener("click", function(){
+  downloadOnlineText("magatamachi-answer.json", $("guest-answer-text").value);
+  setOnlineStatus("返信ファイルを保存しました。ホストに送り返してください。接続できると自動で対戦が始まります。", "ok");
+});
+$("btn-host-copy").addEventListener("click", function(){ copyOnlineText("host-invite-text", "招待ファイル"); });
+$("btn-guest-copy").addEventListener("click", function(){ copyOnlineText("guest-answer-text", "返信ファイル"); });
+$("btn-online-reset").addEventListener("click", function(){
+  resetOnlineLobby();
+  setOnlineStatus("リセットしました。合言葉を確認して、最初から進めてください。");
+});
+bindOnlineFileInput("host-answer-file", "host-answer-text", "返信ファイル");
+bindOnlineFileInput("guest-invite-file", "guest-invite-text", "招待ファイル");
+
+
+/* Init */
+renderDeckBuilder();
+renderTitleStatus();
+
+</script>
+</body>
+</html>
