@@ -1,0 +1,1056 @@
+大体力増減を反映する */
+  /* ドライアド：自分の場のこのカード以外のプラントが受ける
+     ダメージすべてを肩代わりする（攻撃・効果・全体・ランダムな
+     ダメージを含む。元のカードの被弾は発動する。ドライアド自身
+     へのダメージは肩代わりせずそのまま受けるので、全体ダメージ
+     では他のプラントの分も合わせて受ける。盾・影武者は従来通り
+     攻撃対象に選ばれて受けるダメージだけ） */
+  if(!ctx.redirected){
+    var redirect = passiveSources(p, "passiveDamageRedirectTribe")
+      .filter(function(s){
+        return s.source !== inst && s.op.tribe === cardOf(inst).tribe;
+      })[0];
+    if(redirect){
+      showEffectToast("「" + cardOf(redirect.source).name + "」が「" +
+        cardOf(inst).name + "」へのダメージを肩代わりした");
+      var dealtRedirect = damageInst(p, redirect.source, n,
+        Object.assign({}, ctx, {redirected:true}));
+      /* 元のカードの被弾は発動する（ドライアドの効果文どおり） */
+      if(zoneOf(p, inst) === z)
+        fireTrigger(p, inst, "被弾", z, Object.assign({}, ctx,
+          {attacker:ctx.attacker ||
+             (ctx.sourceUid != null
+               ? (findInstByUid(ctx.sourceUid) || {}).inst : null),
+           defender:inst, dmg:n,
+           sourceOwner:ctx.sourceOwner != null ? ctx.sourceOwner
+             : (ctx.destroyer != null ? ctx.destroyer : p)}));
+      return dealtRedirect;
+    }
+  }
+  /* ゴースト：被弾「このカードは効果でダメージを受けない」。
+     戦闘・終了フェーズの攻撃（isAttack）以外のダメージを受けない。
+     裏向き・暗黒中の待機では働かない */
+  if(!ctx.isAttack && !inst.faceDown &&
+     !(darkActive() && z === "待機") &&
+     cardOf(inst).effects.some(function(e){
+       return e.ops && e.ops.some(function(op){
+         return op.t === "passiveEffectNoDamage";
+       });
+     })){
+    playSe("block");
+    if(ctx.sourceUid != null && ctx.sourceUid !== inst.uid)
+      setAttackFx(ctx.sourceUid, {uid:inst.uid}, "ダメージ無効！", true);
+    else G.fx["target-" + inst.uid] = true;
+    showEffectToast("「" + cardOf(inst).name +
+      "」は効果でダメージを受けない");
+    return 0;
+  }
+  var protector = damageProtector(p, inst);
+  if(protector){
+    playSe("block");
+    if(ctx.sourceUid != null && ctx.sourceUid !== inst.uid)
+      setAttackFx(ctx.sourceUid, {uid:inst.uid}, "ダメージ無効！", true);
+    else G.fx["target-" + inst.uid] = true;
+    showEffectToast("「" + cardOf(protector).name + "」の効果で「" +
+      cardOf(inst).name + "」はダメージを受けない");
+    return 0;
+  }
+  /* 与える側の増減：種族特効・待機への2倍・赤いお守りなど。
+     戦闘・終了フェーズの攻撃も素の火力を渡し、ここで一括計算する。 */
+  var sourceFound = ctx.sourceInst
+    ? {owner:ctx.sourceOwner, inst:ctx.sourceInst}
+    : findInstByUid(ctx.sourceUid);
+  var sourceInst = sourceFound ? sourceFound.inst : null;
+  var sourceOwner = ctx.sourceOwner != null ? ctx.sourceOwner
+    : (sourceFound && sourceFound.owner != null ? sourceFound.owner
+       : (ctx.destroyer != null ? ctx.destroyer : p));
+  if(sourceInst){
+    var sourceCard = cardOf(sourceInst);
+    if(sourceCard.noDmgVs === cardOf(inst).tribe) n = 0;
+    else {
+      if(sourceCard.dmgDoubleVs === cardOf(inst).tribe) n *= 2;
+      if(sourceCard.dmgPlusVs && sourceCard.dmgPlusVs.tribe === cardOf(inst).tribe)
+        n += sourceCard.dmgPlusVs.n;
+    }
+    if(z === "待機" && sourceOwner >= 0 &&
+       hasPassiveOp(sourceOwner, sourceInst, "passiveBenchDamageDouble")) n *= 2;
+    if(sourceOwner >= 0)
+      passiveSources(sourceOwner, "passiveColorDamagePlus").forEach(function(s){
+        if(colorMatches(sourceOwner, sourceInst, s.op.color)) n += s.op.n;
+      });
+  }
+  n = Math.max(0, n - damageReduction(p, inst));
+  playSe("hit");
+  inst.hp -= n;
+  inst.damaged = true;
+  G.fx[inst.uid] = "hit";
+  G.fx["dmg-" + inst.uid] = n;
+  if(ctx.sourceUid != null && ctx.sourceUid !== inst.uid)
+    setAttackFx(ctx.sourceUid, {uid:inst.uid}, ctx.label || "ダメージ！", true);
+  else G.fx["target-" + inst.uid] = true;
+  /* 影武者の判定用：攻撃対象に選ばれて受けたダメージで
+     体力が0以下になったかどうかを記録する */
+  inst.defeatedByAttackDamage = !!ctx.isAttack && isDefeated(inst);
+  var triggerCtx = Object.assign({}, ctx,
+    {attacker:ctx.attacker || sourceInst, defender:inst, dmg:n,
+     sourceOwner:sourceOwner});
+  /* 被弾：攻撃でも効果でも、ダメージを受けたら発動する */
+  if(zoneOf(p, inst) === z) fireTrigger(p, inst, "被弾", z, triggerCtx);
+  /* In combat, destruction is deferred to the combat loop so that
+     敗北/勝利 triggers resolve in order. */
+  if(zoneOf(p, inst) === z && isDefeated(inst) &&
+     (z === "待機" || !G.inCombat || ctx.destroyNow))
+    destroyInst(p, inst, Object.assign({}, ctx, {byDamage:true}));
+  return n;
+}
+/* ctx.destroyer: 破壊したプレイヤー（藁人形などの効果が参照する）。
+   省略時はカードの使用者自身が破壊したものとして扱う。 */
+function destroyInst(p, inst, ctx){
+  var z = zoneOf(p, inst);
+  if(!z || z === "墓地") return;
+  /* 影武者：待機にいる間、自分の戦場のヒューマンが攻撃対象に
+     選ばれて受けたダメージで破壊されるときだけ、代わりにこの
+     カードが破壊される（全体・ランダムなダメージや効果による
+     破壊・消滅は身代わりにならない。攻撃対象の被弾・敗北効果は
+     通常どおり先に発動する）。戦場のカードは場に残り、体力が
+     0以下なら1になる（バトル敗北補償は破壊されなかったので
+     付かない）。影武者が複数いる場合は待機の左端の1枚が
+     身代わりになる。暗黒中・裏向きの間は働かない。 */
+  if(z === "戦場" && !(ctx && ctx.noSubstitute) &&
+     inst.defeatedByAttackDamage && isDefeated(inst)){
+    var substitute = passiveSources(p, "passiveSubstituteFieldTribe")
+      .filter(function(src){
+        return src.source !== inst &&
+          zoneOf(p, src.source) === "待機" &&
+          src.op.tribe === cardOf(inst).tribe;
+      })[0];
+    if(substitute){
+      inst.defeatedByAttackDamage = false;
+      if(inst.hp <= 0) inst.hp = 1;
+      showEffectToast("「" + cardOf(substitute.source).name +
+        "」が身代わりになって破壊され、「" + cardOf(inst).name +
+        "」は戦場に残った");
+      destroyInst(p, substitute.source,
+        {destroyer:(ctx && ctx.destroyer != null) ? ctx.destroyer : p});
+      return;
+    }
+  }
+  var atkBefore = effAtk(inst);
+  var colorBefore = effectiveColor(p, inst);
+  /* 破壊に反応する常時効果は、破壊される前の場面で判定する */
+  var passiveSnapshot = [];
+  [0,1].forEach(function(side){
+    fieldInsts(side).forEach(function(x){
+      passiveSnapshot.push({owner:side, inst:x, zone:zoneOf(side, x),
+                            ops:activePassiveOps(side, x)});
+    });
+  });
+  playSe("destroy");
+  var benchSlotBefore = (z === "待機") ? inst.benchSlot : null;
+  removeFromZone(p, inst);
+  G.players[p].grave.push(inst);
+  syncCampfireHp(); /* 焚き火が離れたら緑カードの最大体力を戻す */
+  if(G.destroyedThisTurn)
+    G.destroyedThisTurn.push({owner:p, inst:inst, atk:atkBefore, zone:z});
+  var c = Object.assign({}, ctx || {}, {benchSlot:benchSlotBefore});
+  if(c.destroyer == null) c.destroyer = p;
+  var msg = fireTrigger(p, inst, "破壊", z, c);
+  var notes = [];
+  if(z === "戦場" || z === "待機"){
+    var leaveMsg = fireTrigger(p, inst, "退場", z, c);
+    if(leaveMsg) msg = msg ? msg + "／" + leaveMsg : leaveMsg;
+    passiveSnapshot.forEach(function(s){
+      s.ops.forEach(function(op){
+        if(op.t === "passiveCopyOwnDestroyed" && s.owner === p &&
+           s.inst !== inst && s.zone === "待機" &&
+           zoneOf(s.owner, s.inst) === "待機"){
+          G.players[s.owner].hand.push(newInst(cardOf(inst)));
+          notes.push("「" + cardOf(s.inst).name + "」の効果：「" +
+            cardOf(inst).name + "」のコピーを手札に加えた");
+        }
+        if(op.t === "passiveDestroyedFieldTribeHpUp" && s.owner === p &&
+           s.zone === "待機" && z === "戦場" &&
+           cardOf(inst).tribe === op.tribe &&
+           (zoneOf(s.owner, s.inst) === "待機" ||
+            zoneOf(s.owner, s.inst) === "戦場")){
+          hpUpInst(s.inst, op.n);
+          notes.push("「" + cardOf(s.inst).name + "」の体力+" + op.n);
+        }
+        if(op.t === "passiveOwnDestroyedBuff" && s.owner === p &&
+           s.inst !== inst &&
+           (zoneOf(s.owner, s.inst) === "待機" ||
+            zoneOf(s.owner, s.inst) === "戦場")){
+          if(!isObject(cardOf(s.inst))) s.inst.atkBonus += op.atk;
+          hpUpInst(s.inst, op.hp);
+          notes.push("「" + cardOf(s.inst).name + "」の火力・体力+" + op.atk);
+        }
+        if(op.t === "passiveOwnDestroyedBuffMaxHp" && s.owner === p &&
+           s.inst !== inst &&
+           (zoneOf(s.owner, s.inst) === "待機" ||
+            zoneOf(s.owner, s.inst) === "戦場")){
+          /* 鬼火：火力+1、最大体力+1（増えた分だけ現在の体力も回復する） */
+          if(!isObject(cardOf(s.inst))) s.inst.atkBonus += op.atk;
+          maxHpUpInst(s.inst, op.maxHp);
+          notes.push("「" + cardOf(s.inst).name + "」の火力+" + op.atk +
+            "、最大体力+" + op.maxHp);
+        }
+        if(op.t === "passiveOwnColorDestroyedMagatama" && s.owner === p &&
+           colorBefore === op.color){
+          addMagatama(s.owner, op.n);
+          notes.push("「" + cardOf(s.inst).name + "」の効果：勾玉+" + op.n);
+        }
+        /* 目玉：待機にいる間、自分の場のヒューマンが破壊されたら火力+1 */
+        if(op.t === "passiveOwnFieldTribeDestroyedAtkUp" && s.owner === p &&
+           s.zone === "待機" && (z === "待機" || z === "戦場") &&
+           s.inst !== inst && cardOf(inst).tribe === op.tribe &&
+           zoneOf(s.owner, s.inst) === "待機"){
+          if(!isObject(cardOf(s.inst))) s.inst.atkBonus += op.n;
+          notes.push("「" + cardOf(s.inst).name + "」の火力+" + op.n);
+        }
+        /* 人魂：場（待機・戦場）にいる間、自分の場のヒューマンが
+           破壊されたら勾玉+1。手札のヒューマンの破壊では発動しない。
+           人魂が複数いればその枚数分得る。暗黒中（待機）・裏向きの
+           間は働かない（activePassiveOps が判定する）。 */
+        if(op.t === "passiveOwnFieldTribeDestroyedMagatama" &&
+           s.owner === p && (z === "待機" || z === "戦場") &&
+           s.inst !== inst && cardOf(inst).tribe === op.tribe &&
+           (zoneOf(s.owner, s.inst) === "待機" ||
+            zoneOf(s.owner, s.inst) === "戦場")){
+          addMagatama(s.owner, op.n);
+          notes.push("「" + cardOf(s.inst).name + "」の効果：勾玉+" + op.n);
+        }
+      });
+    });
+    if(notes.length)
+      showEffectToast((msg ? msg + "／" : "") + notes.join("／"));
+  }
+  /* 墓地の門：待機にいる間、自分のカードが破壊されたら（手札の
+     破壊も含む。消滅は破壊ではないので含まない）、自分の墓地の
+     1番古いカード1枚を手札に移動する。破壊されたカード自身が
+     1番古ければそれが戻る。墓地の門自身が破壊された場合は、
+     待機に残っている別の墓地の門だけが発動する。複数枚あれば
+     1枚ごとに順に1番古いカードを加える。暗黒中・裏向きの間は
+     働かない（passiveSnapshot の activePassiveOps が判定する）。 */
+  var gateNotes = [];
+  passiveSnapshot.forEach(function(s){
+    s.ops.forEach(function(op){
+      if(op.t === "passiveOwnDestroyedOldestGrave" && s.owner === p &&
+         s.inst !== inst && zoneOf(s.owner, s.inst) === "待機" &&
+         G.players[p].grave.length){
+        var oldest = G.players[p].grave[0];
+        removeFromZone(p, oldest);
+        resetInst(oldest);
+        G.players[p].hand.push(oldest);
+        gateNotes.push("「" + cardOf(s.inst).name + "」の効果：墓地の" +
+          "1番古い「" + cardOf(oldest).name + "」を手札に移動した");
+      }
+    });
+  });
+  if(gateNotes.length) showEffectToast(gateNotes.join("／"));
+  /* 墓地へ移動したら魔力・火力・体力を初期状態に戻す */
+  if(zoneOf(p, inst) === "墓地") resetInst(inst);
+}
+/* 消滅：破壊の効果は発動せず、墓地にも行かない */
+function vanishInst(p, inst){
+  if(!zoneOf(p, inst)) return;
+  removeFromZone(p, inst);
+  resetInst(inst);
+  syncCampfireHp();
+}
+function returnToHand(p, inst, fireLeave){
+  var z = zoneOf(p, inst);
+  if(!z || z === "手札") return false;
+  if(effectMoveBlocked(p, inst)){
+    showEffectToast("「" + cardOf(inst).name + "」は効果で移動しない");
+    return false;
+  }
+  removeFromZone(p, inst);
+  resetInst(inst);
+  G.players[p].hand.push(inst);
+  syncCampfireHp();
+  if(fireLeave && z === "戦場") fireTrigger(p, inst, "退場", z, {});
+  return true;
+}
+/* 血の杯：待機にいる間、自分のライフが減るたびに（1回の減少につき
+   血の杯1枚ごとに）勾玉+4。ライフの減少はすべてここを通す。
+   暗黒中・裏向きの間は働かない（activePassiveOps が判定する）。 */
+function loseLife(p, n, notes){
+  if(!G || !(n > 0)) return null;
+  G.players[p].life -= n;
+  var msgs = [];
+  passiveSources(p, "passiveLifeLossMagatama")
+    .filter(function(src){ return zoneOf(p, src.source) === "待機"; })
+    .forEach(function(src){
+      addMagatama(p, src.op.n);
+      msgs.push("「" + cardOf(src.source).name + "」の効果：勾玉+" + src.op.n);
+    });
+  if(notes) msgs.forEach(function(m){ notes.push(m); });
+  return msgs.length ? msgs.join("／") : null;
+}
+function effectMatches(e, ev){
+  if(e.trig !== ev.trig) return false;
+  if(!e.pos) return true;
+  /* 場＝待機と戦場。ただし待機→戦場の移動では発動しない */
+  if(e.pos === "場")
+    return (ev.pos === "待機" || ev.pos === "戦場") &&
+           !(ev.from === "待機" && ev.pos === "戦場");
+  if(e.pos === "戦闘") return ev.pos === "戦場" && !!ev.inCombat;
+  return e.pos.split("、").indexOf(ev.pos) >= 0;
+}
+/* Fire every effect segment matching any of the events, in text order.
+   Returns the toast message if anything fired, else null. */
+function fireEffects(p, inst, events, ctx){
+  if(!G || G.over) return null;
+  /* 裏向き（煙幕）のカードは待機での効果を使えない */
+  if(inst.faceDown) return null;
+  var card = cardOf(inst);
+  var matched = card.effects.filter(function(e){
+    return events.some(function(ev){ return effectMatches(e, ev); });
+  });
+  /* 薬物投与で追加された「敗北：このカードを破壊する」。
+     印刷された敗北の効果（回復・手札に戻る等）の後に解決するので、
+     生き残るはずだった場合も破壊される。場を離れたら消える
+     （resetInst）。 */
+  var drugDefeat = !!inst.drugDefeat && events.some(function(ev){
+    return ev.trig === "敗北";
+  });
+  /* 寄生虫で追加された「破壊（待機）：破壊されたあと、その場所に
+     『寄生虫』を置く」。印刷された破壊の効果の後に解決し、破壊
+     された待機スロットが空いていればそこに新しい『寄生虫』を
+     置く（召喚ではないので召喚の効果は発動しない。置いた
+     寄生虫自体にはこの追加効果は付かない）。場を離れたら消える
+     （resetInst）。複数回追加されても1回分だけ働く。 */
+  var parasiteSpawn = !!inst.parasiteSpawn &&
+    events.some(function(ev){
+      return ev.trig === "破壊" && ev.pos === "待機";
+    });
+  /* ムカデで追加された「終了（戦場）：このカードを破壊する」 */
+  var endDestroy = !!inst.endDestroy &&
+    events.some(function(ev){
+      return ev.trig === "終了" && ev.pos === "戦場";
+    });
+  if(!matched.length && !drugDefeat && !parasiteSpawn && !endDestroy)
+    return null;
+  /* 暗黒：待機のカードの効果は発動しない（破壊・退場・被弾が
+     待機で起きた場合も含む。戦場・手札・墓地の効果は止まらない） */
+  if(darkActive() && (zoneOf(p, inst) === "待機" ||
+     events.some(function(ev){
+       return ev.pos === "待機" &&
+         (ev.trig === "破壊" || ev.trig === "退場" || ev.trig === "被弾");
+     }))){
+    var darkMsg = "「暗黒」の効果で「" + card.name + "」の効果は発動しない";
+    showEffectToast(darkMsg);
+    return darkMsg;
+  }
+  if(G.effectDepth > 14) return null;
+  var msgs = [];
+  matched.forEach(function(e){
+    if(G.over) return;
+    if(!e.ops){
+      msgs.push("「" + card.name + "」の効果：" + compactEffectText(e.body) + "（未実装・表示のみ）");
+      return;
+    }
+    var notes = [];
+    G.effectDepth++;
+    try{
+      e.ops.forEach(function(op){
+        if(!G.over){
+          execOp(p, inst, op, ctx || {}, notes);
+          syncCampfireHp(); /* 暗黒開始・焚き火の移動などを即反映 */
+        }
+      });
+    } finally { G.effectDepth--; }
+    msgs.push("「" + card.name + "」の効果：" + compactEffectText(e.body) +
+      (notes.length ? "（" + notes.join("、") + "）" : ""));
+  });
+  /* 音叉：自分のカードの召喚効果が発動したら、待機の音叉1枚に
+     つき1枚ドローする（フライトの再召喚でも発動する。音叉自身は召喚の
+     効果を持たないので、音叉の召喚では引かない。暗黒で召喚の効果が
+     止まった場合は引かない） */
+  var summonSegments = matched.filter(function(e){
+    return e.trig === "召喚" && e.ops;
+  }).length;
+  if(summonSegments && !G.over){
+    passiveSources(p, "passiveSummonEffectDraw")
+      .filter(function(src){ return zoneOf(p, src.source) === "待機"; })
+      .forEach(function(src){
+        for(var sd=0; sd<summonSegments && !G.over; sd++){
+          drawCards(p, 1);
+          msgs.push("「" + cardOf(src.source).name +
+            "」の効果：1枚ドローした");
+        }
+      });
+  }
+  if(drugDefeat){
+    inst.drugDefeat = false;
+    var dz = zoneOf(p, inst);
+    if(dz && dz !== "墓地" && !G.over){
+      var drugDestroyer = (ctx && ctx.attacker) ? ownerOf(ctx.attacker) : opp(p);
+      if(drugDestroyer < 0) drugDestroyer = opp(p);
+      destroyInst(p, inst, {destroyer:drugDestroyer});
+      msgs.push("「" + card.name +
+        "」は薬物投与の効果（敗北：このカードを破壊する）で破壊された");
+    }
+  }
+  if(endDestroy && zoneOf(p, inst) === "戦場" && !G.over){
+    inst.endDestroy = false;
+    destroyInst(p, inst, {destroyer:opp(p)});
+    msgs.push("「" + card.name +
+      "」はムカデの効果（終了（戦場）：このカードを破壊する）で破壊された");
+  }
+  if(parasiteSpawn && !G.over){
+    inst.parasiteSpawn = false;
+    var parasiteSlot = ctx ? ctx.benchSlot : null;
+    var parasitePl = G.players[p];
+    var slotTaken = parasiteSlot == null || parasitePl.bench.some(
+      function(x){ return x.benchSlot === parasiteSlot; });
+    if(!slotTaken){
+      var parasiteCard = cardByName("寄生虫");
+      var baby = newInst(parasiteCard);
+      baby.benchSlot = parasiteSlot;
+      var bi = 0;
+      while(bi < parasitePl.bench.length &&
+            parasitePl.bench[bi].benchSlot < parasiteSlot) bi++;
+      parasitePl.bench.splice(bi, 0, baby);
+      playSe("summon");
+      msgs.push("「" + card.name + "」の寄生虫の効果で、その場所に" +
+        "『寄生虫』を置いた");
+    } else {
+      msgs.push("「" + card.name + "」の寄生虫の効果は、その場所が" +
+        "埋まっているため『寄生虫』を置けなかった");
+    }
+  }
+  if(!msgs.length) return null;
+  var msg = msgs.join("／");
+  showEffectToast(msg);
+  return msg;
+}
+function fireTrigger(p, inst, trig, pos, ctx){
+  var c = Object.assign({}, ctx || {}, {trig:trig, pos:pos});
+  return fireEffects(p, inst,
+    [{trig:trig, pos:pos, from:(ctx && ctx.from) || null,
+      inCombat:!!(ctx && ctx.inCombat)}], c);
+}
+/* 二重人格：自分のターンの間だけ火力・体力+3（最大体力は変わらない）。
+   ターン開始・召喚／出陣で付け、自分のターン終了時に外す。 */
+function syncTurnHpBonus(p, inst){
+  var z = zoneOf(p, inst);
+  if(z !== "待機" && z !== "戦場") return;
+  var op = activePassiveOps(p, inst).find(function(x){
+    return x.t === "passiveOwnTurnBuff";
+  });
+  if(op && G.current === p && !inst.turnHpApplied){
+    inst.hp += op.n;
+    inst.turnHpApplied = true;
+  }
+}
+function removeTurnHpBonus(p){
+  fieldInsts(p).slice().forEach(function(inst){
+    if(!inst.turnHpApplied) return;
+    var op = activePassiveOps(p, inst).find(function(x){
+      return x.t === "passiveOwnTurnBuff";
+    });
+    inst.turnHpApplied = false;
+    if(op){
+      inst.hp -= op.n;
+      if(isDefeated(inst))
+        destroyInst(p, inst, {destroyer:p, byDamage:false});
+    }
+  });
+}
+/* A move fires 移動（行き先）plus, where they apply,
+   召喚（手札・山札・墓地→待機）/ 出陣（待機・手札→戦場）/ 蘇生（墓地→場）. */
+function fireMoveTriggers(p, inst, from, to, ctx){
+  var events = [{trig:"移動", pos:to, from:from}];
+  if(to === "待機" && (from === "手札" || from === "山札" || from === "墓地"))
+    events.push({trig:"召喚", pos:"", from:from});
+  if(to === "戦場" && (from === "手札" || from === "待機"))
+    events.push({trig:"出陣", pos:"", from:from});
+  if(from === "墓地" && (to === "待機" || to === "戦場")){
+    events.push({trig:"蘇生", pos:"", from:from});
+    /* 蘇生回数（スケルトン）：墓地から場に出るたび1増える。
+       場所が変わっても対戦中は残る（resetInst では消えない） */
+    inst.reviveCount = (inst.reviveCount || 0) + 1;
+  }
+  syncCampfireHp(); /* 入場した緑カード・焚き火の分を効果より先に反映 */
+  var msg = fireEffects(p, inst, events, ctx || {});
+  syncCampfireHp();
+  /* 骨の玉座：待機にいる間、自分のアンデッドが蘇生したら、その
+     カードの火力+1（玉座の枚数分。蘇生したカード自身の効果の後に
+     付く。暗黒中・裏向きの間は働かない） */
+  if(from === "墓地" && (to === "待機" || to === "戦場") &&
+     (zoneOf(p, inst) === "待機" || zoneOf(p, inst) === "戦場") &&
+     !isObject(cardOf(inst))){
+    var throneBonus = 0;
+    passiveSources(p, "passiveReviveTribeAtkUp").forEach(function(src){
+      if(src.source !== inst && zoneOf(p, src.source) === "待機" &&
+         src.op.tribe === cardOf(inst).tribe) throneBonus += src.op.n;
+    });
+    if(throneBonus){
+      inst.atkBonus += throneBonus;
+      var throneMsg = "「骨の玉座」の効果：「" + cardOf(inst).name +
+        "」の火力+" + throneBonus;
+      showEffectToast(msg ? msg + "／" + throneMsg : throneMsg);
+      msg = msg ? msg + "／" + throneMsg : throneMsg;
+    }
+  }
+  syncTurnHpBonus(p, inst);
+  /* 蛇：コストを支払わずに召喚した場合、火力を2倍にする。
+     通常召喚は handToBench が支払った勾玉を ctx.paidCost で渡す。
+     効果による召喚（手札・山札・墓地からなど）はコストなし。 */
+  if(to === "待機" && (from === "手札" || from === "墓地" || from === "山札") &&
+     !(ctx && ctx.paidCost > 0) && !inst.faceDown && !inst.freeDoubleApplied &&
+     cardOf(inst).doubleAtkFree && zoneOf(p, inst) === "待機"){
+    inst.freeDoubleApplied = true;
+    inst.atkBonus += cardOf(inst).atk;
+    var snakeMsg = "「" + cardOf(inst).name +
+      "」の効果：召喚コスト0で火力2倍（火力" + effAtk(inst) + "）";
+    showEffectToast(msg ? msg + "／" + snakeMsg : snakeMsg);
+    msg = msg ? msg + "／" + snakeMsg : snakeMsg;
+  }
+  return msg;
+}
+/* ----- カードを選ぶ効果 -----
+   効果文に「〜1枚を選び」とある対象は、効果の使用者
+   （カラスのように「相手は〜選び」とある場合は相手）が選ぶ。
+   候補が全て場（自分の待機・戦場／相手の待機・戦場）のカードなら、
+   ポップアップは出さず、対戦画面で光っている場のカードを直接
+   タップして選ぶ（スライムの合体先もこの形式）。候補が手札・山札・
+   墓地のカードなら、候補の詳細（場所・属性・種族・魔力・火力・
+   体力・効果）をオーバーレイで表示して選ぶ。
+   シングルのCPUが選ぶ番だけ、従来の自動選択（強い／弱い等）で決める。
+   オンラインでは両端末が同じ候補で同じキューを作り、選んだ側が
+   カードの uid（選ばない場合は null）を送って相手側でも適用する。 */
+function choiceCandidates(owner, list, zone, label){
+  return list.map(function(x){
+    return {owner:owner, inst:x, uid:x.uid, zone:zone, label:label};
+  });
+}
+/* 自分の場（待機＋戦場）の候補。場所ごとに zone／表示を分ける */
+function ownFieldChoiceCandidates(p, list){
+  return list.map(function(x){
+    var z = zoneOf(p, x);
+    return {owner:p, inst:x, uid:x.uid, zone:z,
+            label:z === "戦場" ? "自分の戦場" : "自分の待機"};
+  });
+}
+function choiceCandidateValid(choice, cand){
+  if(!G) return false;
+  if(choice.detached) return true; /* 山札の上など、一時的に場所を離れている候補 */
+  if(cand.zone === "山札")
+    return G.players[cand.owner].deck.indexOf(cand.inst) >= 0;
+  return zoneOf(cand.owner, cand.inst) === cand.zone;
+}
+/* 候補が全て場（待機・戦場）のカードなら直接選択（盤面タップ）。
+   1枚でも手札・山札・墓地の候補が混ざれば従来のポップアップ。 */
+function choiceIsDirect(candidates){
+  return candidates.length > 0 && candidates.every(function(cand){
+    return cand.zone === "待機" || cand.zone === "戦場";
+  });
+}
+/* いま開いている直接選択（なければ null）。描画・クリック処理が
+   候補のハイライトと案内表示に使う。 */
+function activeDirectChoice(){
+  if(!choiceOpen) return null;
+  var choice = pendingChoices[0];
+  return choice && choice.direct ? choice : null;
+}
+function isChoiceCandidate(choice, inst){
+  return !!choice && choice.candidates.some(function(cand){
+    return cand.uid === inst.uid && choiceCandidateValid(choice, cand);
+  });
+}
+/* 選択を提示する。候補がなければ false。
+   人間（またはオンラインの相手）が選ぶ場合はキューに積み、
+   CPUが選ぶ場合は autoTarget（null なら選ばない）で即適用する。
+   apply(target, owner) は結果の説明文を返す。 */
+function offerChoice(opts){
+  var sourceOwner = opts.sourceOwner != null ? opts.sourceOwner
+    : (ownerOf(opts.sourceInst) >= 0 ? ownerOf(opts.sourceInst) : opts.chooser);
+  opts.candidates = opts.candidates.filter(function(cand){
+    return canBeChosenByEffect(cand.owner, cand.inst, sourceOwner);
+  });
+  if(!opts.candidates.length) return false;
+  if(opts.autoTarget && !opts.candidates.some(function(cand){
+       return cand.inst === opts.autoTarget;
+     })){
+    var fallback = pickStrongest(opts.candidates.map(function(cand){
+      return cand.inst;
+    }));
+    opts.autoTarget = fallback;
+    var fallbackCand = opts.candidates.find(function(cand){
+      return cand.inst === fallback;
+    });
+    if(fallbackCand) opts.autoOwner = fallbackCand.owner;
+  }
+  if(opts.chooser === YOU || battleMode === "online"){
+    pendingChoices.push({
+      player: opts.chooser,
+      sourceName: cardOf(opts.sourceInst).name,
+      title: opts.title || "カードを選ぶ",
+      prompt: opts.prompt,
+      waitPrompt: opts.waitPrompt || null,
+      candidates: opts.candidates,
+      hiddenCandidates: !!opts.hiddenCandidates,
+      cancelLabel: opts.cancelLabel || null,
+      detached: !!opts.detached,
+      apply: opts.apply,
+      token: gameToken
+    });
+    if(opts.notes) opts.notes.push("カードを選ぶ");
+    openNextChoice();
+    return true;
+  }
+  var msg = opts.apply(opts.autoTarget || null,
+    opts.autoOwner != null ? opts.autoOwner : opts.chooser);
+  if(msg && opts.notes) opts.notes.push(msg);
+  return true;
+}
+function openNextChoice(){
+  if(choiceOpen) return;
+  var choice = pendingChoices[0];
+  if(!choice){
+    var waiters = choiceWaiters;
+    choiceWaiters = [];
+    waiters.forEach(function(r){ r(); });
+    return;
+  }
+  if(!G || G.over || choice.token !== gameToken){
+    pendingChoices.shift();
+    openNextChoice();
+    return;
+  }
+  /* 先に処理された選択などで場所を離れた候補は除く。
+     候補が残らなければ、その選択はなかったものとして進める
+     （オンラインでも両端末で同じく飛ばす）。 */
+  var candidates = choice.candidates.filter(function(cand){
+    return choiceCandidateValid(choice, cand);
+  });
+  if(!candidates.length){
+    pendingChoices.shift();
+    openNextChoice();
+    return;
+  }
+  choice.candidates = candidates;
+  choice.direct = choiceIsDirect(candidates);
+  choiceOpen = true;
+  if(choice.direct){
+    /* 場のカードを選ぶ効果：ポップアップは出さず、盤面を描き直して
+       候補を光らせ、案内をボタンエリアに出す（相手が選ぶ番は
+       候補を光らせず、待っている旨だけ案内する）。盤面の再描画で
+       オンラインの相手の選択が既に届いていればそのまま適用される。 */
+    hideOverlay();
+    hideEffectToast();
+    renderBattle();
+    return;
+  }
+  if(choice.player !== YOU){
+    /* オンラインで相手が選ぶ番。選択が届くまで待つ（候補は見せない） */
+    showOverlay(
+      '<h2 style="font-size:1.5rem">' + notationHTML(choice.title) + '</h2>' +
+      '<p>「' + esc(choice.sourceName) + '」の効果：' +
+        notationHTML(choice.waitPrompt || "相手がカードを選んでいます…") + '</p>');
+    return;
+  }
+  showOverlay(
+    '<h2 style="font-size:1.5rem">' + notationHTML(choice.title) + '</h2>' +
+    '<p>「' + esc(choice.sourceName) + '」の効果：' + notationHTML(compactEffectText(choice.prompt)) + '</p>' +
+    '<div class="grave-choice-list">' + candidates.map(function(cand){
+      var x = cand.inst, c = cardOf(x);
+      if(choice.hiddenCandidates || (x.faceDown && cand.owner !== YOU)){
+        /* 裏向きの相手カード／相手の手札を見る効果の候補は、
+           中身を見せずに選ばせる（選んだ後にだけ分かる） */
+        return '<button type="button" class="grave-choice" data-choice="' + x.uid + '">' +
+          '<span class="gc-name">裏向きのカード</span>' +
+          '<span class="gc-stats">' + esc(cand.label) + '</span>' +
+          '</button>';
+      }
+      return '<button type="button" class="grave-choice" data-choice="' + x.uid + '">' +
+        '<span class="gc-name">' + esc(c.name) + (x.faceDown ? "（裏向き）" : "") + '</span>' +
+        '<span class="gc-stats">' + esc(cand.label) + '　' + cardColorLabel(c) + '・' + esc(c.tribe) +
+          '　魔力' + c.cost + '・' + ATK_SVG + effAtk(x) + '・' + HP_SVG + x.hp + '</span>' +
+        '<span class="gc-effect">' +
+          (c.effect ? effectHTML(c.effect) : "効果なし") + '</span>' +
+        '</button>';
+    }).join("") + '</div>' +
+    (choice.cancelLabel
+      ? '<div class="btn-row"><button type="button" class="btn big" data-choice-cancel="1">' +
+        esc(choice.cancelLabel) + '</button></div>'
+      : ""));
+  document.querySelectorAll("[data-choice]").forEach(function(btn){
+    btn.addEventListener("click", function(){
+      resolveChoice(+btn.getAttribute("data-choice"), false);
+    });
+  });
+  var cancelBtn = document.querySelector("[data-choice-cancel]");
+  if(cancelBtn) cancelBtn.addEventListener("click", function(){
+    resolveChoice(null, false);
+  });
+}
+/* fromRemote=true はオンラインで相手の選択を受け取って適用する場合。
+   uid が null のときは「選ばない」（キャンセル可能な効果だけ）。 */
+function resolveChoice(uid, fromRemote){
+  var choice = pendingChoices[0];
+  if(!choice || !choiceOpen || !G || G.over) return false;
+  var player = choice.player;
+  if(player === YOU && fromRemote) return false;
+  if(player !== YOU && !fromRemote) return false;
+  var cand = null;
+  if(uid == null){
+    if(!choice.cancelLabel) return false;
+  } else {
+    cand = choice.candidates.find(function(c){ return c.uid === uid; });
+    if(!cand || !choiceCandidateValid(choice, cand)) return false;
+  }
+  pendingChoices.shift();
+  choiceOpen = false;
+  hideOverlay();
+  G.fx = {}; /* 選択前に出ていた演出はここで消し、適用結果の演出だけ出す */
+  var msg = choice.apply(cand ? cand.inst : null, cand ? cand.owner : player);
+  syncCampfireHp();
+  renderBattle();
+  if(msg) showEffectToast(msg);
+  if(player === YOU && battleMode === "online")
+    sendOnlineAction({kind:"choice", uid:uid});
+  /* 適用した効果で新たな選択が積まれていれば続けて開く。
+     なければ sleep の待ちを解除して対戦を再開する。 */
+  openNextChoice();
+  return true;
+}
+function clearChoices(){
+  pendingChoices = [];
+  choiceOpen = false;
+  var waiters = choiceWaiters;
+  choiceWaiters = [];
+  waiters.forEach(function(r){ r(); });
+}
+/* 墓地から手札／待機へ戻す効果の選択（候補は呼び出し側で絞る） */
+function queueGraveChoice(player, inst, candidates, dest, notes, opts){
+  opts = opts || {};
+  var destLabel = dest === "bench" ? "待機" : "手札";
+  var destVerb = dest === "bench" ? "に戻す" : "に移動する";
+  offerChoice({
+    chooser: player, sourceInst: inst, title: "墓地から選ぶ",
+    cancelLabel: opts.optional ? "蘇生しない" : null,
+    prompt: "自分の墓地のカード1枚を選び、自分の" + destLabel + destVerb +
+      (opts.optional ? "（任意）" : "") +
+      (opts.bonusTribe ? "。対象が" + opts.bonusTribe +
+        "の場合はそのカードの体力+" + opts.bonusHp : ""),
+    waitPrompt: "相手が墓地のカード1枚を選んで自分の" + destLabel +
+      destVerb + "。相手の選択を待っています…",
+    candidates: choiceCandidates(player, candidates, "墓地",
+      player === YOU ? "自分の墓地" : "相手の墓地"),
+    autoTarget: pickStrongest(candidates), autoOwner: player,
+    notes: notes,
+    apply: function(target){
+      if(!target) return "蘇生しなかった";
+      if(zoneOf(player, target) !== "墓地") return null;
+      var pl = G.players[player];
+      removeFromZone(player, target);
+      resetInst(target);
+      var name = cardOf(target).name;
+      var who = player === YOU ? "" : "相手が";
+      if(dest === "bench"){
+        if(pl.bench.length < BENCH_MAX){
+          placeOnBench(pl, target);
+          var msg = fireMoveTriggers(player, target, "墓地", "待機", {});
+          var bonusMsg = "";
+          /* 埋葬人：蘇生した対象が〈アンデッド〉なら体力+2
+             （現在の体力のみ。オブジェクトの体力は増えない） */
+          if(opts.bonusTribe && cardOf(target).tribe === opts.bonusTribe &&
+             (zoneOf(player, target) === "待機" ||
+              zoneOf(player, target) === "戦場")){
+            hpUpInst(target, opts.bonusHp);
+            bonusMsg = "／「" + name + "」の体力+" + opts.bonusHp;
+          }
+          return who + "墓地から「" + name + "」を待機に蘇生した" +
+            (msg ? "／" + msg : "") + bonusMsg;
+        }
+        /* 置けない場合は墓地に残る */
+        pl.grave.push(target);
+        return "待機が満杯のため「" + name + "」は墓地に残った";
+      }
+      pl.hand.push(target);
+      return who + "墓地から「" + name + "」を手札に移動した";
+    }
+  });
+}
+function pickRandomTarget(owner, list, sourceOwner){
+  return pickRandomFrom((list || []).filter(function(x){
+    return canBeChosenByEffect(owner, x, sourceOwner);
+  }));
+}
+function moveCardToBenchFree(owner, target, from){
+  var pl = G.players[owner];
+  if(isSpell(cardOf(target)) || target.cannotSummonSerial === G.turnSerial)
+    return false;
+  if(from === "待機" || from === "戦場"){
+    if(effectMoveBlocked(owner, target)) return false;
+  }
+  if(pl.bench.length >= BENCH_MAX){
+    /* 置けない場所への移動は、移動するカードが破壊される */
+    if(zoneOf(owner, target)) destroyInst(owner, target, {destroyer:owner});
+    else {
+      pl.grave.push(target);
+      fireTrigger(owner, target, "破壊", "待機", {destroyer:owner});
+      if(zoneOf(owner, target) === "墓地") resetInst(target);
+    }
+    return false;
+  }
+  if(zoneOf(owner, target)) removeFromZone(owner, target);
+  placeOnBench(pl, target);
+  fireMoveTriggers(owner, target, from, "待機", {});
+  return true;
+}
+function moveCardToFieldFree(owner, target, from){
+  var pl = G.players[owner];
+  if(isSpell(cardOf(target)) || (isObject(cardOf(target)) && !target.canDeploy))
+    return false;
+  if((from === "待機" || from === "戦場") && effectMoveBlocked(owner, target))
+    return false;
+  if(pl.field){
+    if(zoneOf(owner, target)) destroyInst(owner, target, {destroyer:owner});
+    return false;
+  }
+  if(zoneOf(owner, target)) removeFromZone(owner, target);
+  target.faceDown = false;
+  pl.field = target;
+  fireMoveTriggers(owner, target, from, "戦場", {});
+  return true;
+}
+function execOp(p, inst, op, ctx, notes){
+  syncCampfireHp();
+  var pl = G.players[p], o = opp(p), opPl = G.players[o];
+  var target, list;
+  function noteTarget(x){ if(x) notes.push("対象「" + cardOf(x).name + "」"); }
+  switch(op.t){
+    case "magatama": addMagatama(p, op.n); break;
+    case "draw": drawCards(p, op.n); break;
+    case "drawReturnHandToDeckBottom": {
+      /* 目目連：まず山札から3枚引き、その後手札から1枚ずつ選んで
+         合計3枚を山札の下に戻す（シャッフルはしない。戻したカードは
+         選んだ順に、山札の残りを引いた後で引く順になる）。
+         引いた後の手札が3枚未満なら、ある分だけ戻す。
+         CPUは一番弱いカードから順に戻す。 */
+      drawCards(p, op.draw);
+      if(G.over) break;
+      var returnLeft = Math.min(op.n, pl.hand.length);
+      var returnedNames = [];
+      var stepReturnHand = function(){
+        if(returnLeft <= 0 || !pl.hand.length || G.over){
+          return op.draw + "枚ドローし、手札" + returnedNames.length + "枚を" +
+            "山札の下に戻した" +
+            (p === YOU && returnedNames.length
+              ? "（" + returnedNames.join("と") + "）" : "");
+        }
+        var offeredReturn = offerChoice({
+          chooser: p, sourceInst: inst, title: "山札に戻すカードを選ぶ",
+          prompt: op.draw + "枚ドローした。手札のカード1枚を" +
+            "選び、山札の下に戻す（あと" + returnLeft + "枚）",
+          waitPrompt: "相手が山札に戻すカードを選んでいます…",
+          candidates: choiceCandidates(p, pl.hand.slice(), "手札", "自分の手札"),
+          autoTarget: pl.hand.slice().sort(function(a,b){
+            return instValue(a) - instValue(b);
+          })[0],
+          autoOwner: p, notes: notes,
+          apply: function(target){
+            if(target && zoneOf(p, target) === "手札"){
+              returnedNames.push("「" + cardOf(target).name + "」");
+              removeFromZone(p, target);
+              resetInst(target);
+              pl.deck.unshift(target); /* 山札の下（引くのは末尾から） */
+            }
+            returnLeft--;
+            return stepReturnHand();
+          }
+        });
+        if(!offeredReturn){
+          return op.draw + "枚ドローし、手札" + returnedNames.length + "枚を" +
+            "山札の下に戻した";
+        }
+        return null;
+      };
+      var returnMsg = stepReturnHand();
+      if(returnMsg) notes.push(returnMsg);
+      break;
+    }
+    case "life":
+      if(op.n < 0) loseLife(p, -op.n, notes);
+      else pl.life += op.n; /* ライフに上限はない */
+      playSe(op.n < 0 ? "life" : "heal");
+      checkLife(p);
+      break;
+    case "dmgOppLife":
+      loseLife(o, op.n, notes);
+      playSe("life");
+      setAttackFx(inst.uid, {kind:"life", player:o}, "ライフ攻撃！", true);
+      checkLife(o);
+      break;
+    case "lookDeck":
+      list = pl.deck.slice(-op.n).reverse();
+      notes.push(p === YOU
+        ? "山札の上：" + (list.map(function(x){ return "「" + cardOf(x).name + "」"; }).join("") || "なし")
+        : whoName(p) + "が山札を確認");
+      break;
+    case "lookHand":
+      list = shuffle(opPl.hand.slice()).slice(0, op.n);
+      notes.push(p === YOU
+        ? "相手の手札：" + (list.map(function(x){ return "「" + cardOf(x).name + "」"; }).join("") || "なし")
+        : whoName(p) + "が手札を確認");
+      break;
+    case "lookHandAll":
+      notes.push(p === YOU
+        ? "相手の手札：" + (opPl.hand.map(function(x){ return "「" + cardOf(x).name + "」"; }).join("") || "なし")
+        : whoName(p) + "が手札を確認");
+      break;
+    case "discardDraw": {
+      /* 自分の手札のカード1枚を選び、破壊してから引く
+         （破壊の効果も発動する。CPUは一番弱いカードを自動で選ぶ） */
+      if(!pl.hand.length){ drawCards(p, op.n); break; }
+      offerChoice({
+        chooser: p, sourceInst: inst, title: "破壊するカードを選ぶ",
+        prompt: "自分の手札のカード1枚を選び、破壊する。その後、" + op.n + "枚ドローする",
+        waitPrompt: "相手が破壊するカードを選んでいます…",
+        candidates: choiceCandidates(p, pl.hand.slice(), "手札", "自分の手札"),
+        autoTarget: pl.hand.slice().sort(function(a,b){
+          return instValue(a) - instValue(b);
+        })[0],
+        autoOwner: p, notes: notes,
+        apply: function(target){
+          if(!target || zoneOf(p, target) !== "手札") return null;
+          var name = cardOf(target).name;
+          destroyInst(p, target, {destroyer:p});
+          drawCards(p, op.n);
+          return "手札の「" + name + "」を破壊した";
+        }
+      });
+      break;
+    }
+    case "healSelf": healInst(inst, op.n); break;
+    case "maxHpDown":
+      /* 素の最大体力を減らし、現在の体力は実効最大体力までに切り下げる */
+      inst.maxHp = Math.max(0, baseMaxHpOf(inst) - op.n);
+      if(inst.hp > maxHpOf(inst)) inst.hp = maxHpOf(inst);
+      notes.push("最大体力" + maxHpOf(inst));
+      break;
+    case "dmgDestroyerLife": {
+      var destroyer = ctx.destroyer != null ? ctx.destroyer : opp(p);
+      loseLife(destroyer, op.n, notes);
+      playSe("life");
+      setAttackFx(inst.uid, {kind:"life", player:destroyer}, "ライフ攻撃！", true);
+      notes.push(whoName(destroyer) + "のライフ-" + op.n);
+      checkLife(destroyer);
+      break;
+    }
+    case "healFieldOwn": if(pl.field) healInst(pl.field, op.n); break;
+    case "healBenchOne": {
+      /* 自分の待機の傷ついたカード1枚を選び、体力を回復する
+         （候補は傷ついたカードだけ。CPUは一番傷ついたカード） */
+      list = pl.bench.filter(function(x){ return x.hp < maxHpOf(x); });
+      var offeredHealBench = offerChoice({
+        chooser: p, sourceInst: inst, title: "回復するカードを選ぶ",
+        prompt: "自分の待機の傷ついたカード1枚を選び、その体力を" + op.n + "回復",
+        waitPrompt: "相手が回復するカードを選んでいます…",
+        candidates: choiceCandidates(p, list, "待機", "自分の待機"),
+        autoTarget: pickHealTarget(list), autoOwner: p, notes: notes,
+        apply: function(target){
+          if(!target) return null;
+          healInst(target, op.n);
+          return "「" + cardOf(target).name + "」の体力を" + op.n + "回復した";
+        }
+      });
+      if(!offeredHealBench) notes.push("回復できる対象なし");
+      break;
+    }
+    case "healBenchAll": pl.bench.forEach(function(x){ healInst(x, op.n); }); break;
+    case "healAllyOne": {
+      /* 自分の場の傷ついたカード1枚を選び、体力を回復する
+         （候補は傷ついたカードだけ。CPUは一番傷ついたカード） */
+      list = pl.bench.concat(pl.field ? [pl.field] : [])
+        .filter(function(x){ return x.hp < maxHpOf(x); });
+      var offeredHealAlly = offerChoice({
+        chooser: p, sourceInst: inst, title: "回復するカードを選ぶ",
+        prompt: "自分の場の傷ついたカード1枚を選び、その体力を" + op.n + "回復",
+        waitPrompt: "相手が回復するカードを選んでいます…",
+        candidates: ownFieldChoiceCandidates(p, list),
+        autoTarget: pickHealTarget(list), autoOwner: p, notes: notes,
+        apply: function(target){
+          if(!target) return null;
+          healInst(target, op.n);
+          return "「" + cardOf(target).name + "」の体力を" + op.n + "回復した";
+        }
+      });
+      if(!offeredHealAlly) notes.push("回復できる対象なし");
+      break;
+    }
+    case "healAllyAll":
+      pl.bench.forEach(function(x){ healInst(x, op.n); });
+      if(pl.field) healInst(pl.field, op.n);
+      break;
+    case "healAllField":
+      if(pl.field) healInst(pl.field, op.n);
+      if(opPl.field) healInst(opPl.field, op.n);
+      break;
+    case "healTribeAll":
+      pl.bench.concat(pl.field ? [pl.field] : []).forEach(function(x){
+        if(cardOf(x).tribe === op.tribe) healInst(x, op.n);
+      });
+      break;
+    case "dmgOppBenchOne":
+      target = pickRandomTarget(o, opPl.bench, p); noteTarget(target);
+      if(target) damageInst(o, target, op.n, {destroyer:p, sourceUid:inst.uid});
+      break;
+    case "dmgOppBenchAll":
+      opPl.bench.slice().forEach(function(x){ damageInst(o, x, op.n, {destroyer:p, sourceUid:inst.uid}); });
+      break;
+    case "dmgOppField":
+      if(opPl.field) damageInst(o, opPl.field, op.n, {destroyer:p, sourceUid:inst.uid});
+      break;
+    case "dmgOppFieldBenchAll":
+      if(opPl.field) damageInst(o, opPl.field, op.n, {destroyer:p, sourceUid:inst.uid});
+      opPl.bench.slice().forEach(function(x){ damageInst(o, x, op.n, {destroyer:p, sourceUid:inst.uid}); });
+      break;
+    case "dmgAttacker":
+      if(ctx.attacker && zoneOf(o, ctx.attacker)) damageInst(o, ctx.attacker, op.n, {destroyer:p, sourceUid:inst.uid});
+      break;
+    case "destroyOppBenchOne": {
+      /* 相手の待機のカード1枚を選び、破壊する
+         （CPUは一番強いカードを自動で選ぶ） */
+      var offeredDestroyBench = offerChoice({
+        chooser: p, sourceInst: inst, title: "破壊するカードを選ぶ",
+        prompt: "相手の待機のカード1枚を選び、破壊する",
+        waitPrompt: "相手が破壊するカードを選んでいます…",
+        candidates: choiceCandidates(o, opPl.bench.slice(), "待機", "相手の待機"),
+        autoTarget: pickStrongest(opPl.bench), autoOwner: o, notes: notes,
+        apply: function(target){
+          if(!target || zoneOf(o, target) !== "待機") return "対象なし";
+          var hiddenName = target.faceDown && o !== YOU;
+          var name = hiddenName ? "裏向きのカード" : cardOf(target).name;
+          setAttackFx(inst.uid, {uid:target.uid}, "破壊！", true);
+          destroyInst(o, target, {destroyer:p});
+          return "相手の待機の「" + name + "」を破壊した";
+        }
+      });
+      if(!offeredDestroyBench) notes.push("対象なし");
+      break;
+    }
+    case "returnOppBenchOne": {
+      /* 相手の待機のカード1枚を選び、相手の手札に戻す
+         （CPUは一番強いカードを自動で選ぶ） */
+      var offeredReturnBench = offerChoice({
+        chooser: p, sourceInst: inst, title: "手札に戻すカードを選ぶ",
+        prompt: "相手の待機のカード1枚を選び、相手の手札に戻す",
+        waitPrompt: "相手が手札に戻すカードを選んでいます…",
+        candidates: choiceCandidates(o, opPl.bench.slice(), "待機", "相手の待機"),
+        autoTarget: pickStrongest(opPl.bench), autoOwner: o, notes: notes,
+        apply: function(target){
+          if(!target || zoneOf(o, target) !== "待機") return "対象なし";
+          var hiddenName = target.faceDown && o !== YOU;
+          var name = hiddenName ? "裏向きのカード" : cardOf(target).name;
+          setAttackFx(inst.uid, {uid:target.uid}, "手札に戻す！", true);
+          returnToHand(o, target, false);
+          return "相手の待機の「" + name + "」を相手の手札に戻した";
+        }
+      });
+      if(!offeredReturnBench) notes.push("対象なし");
+      
