@@ -1,0 +1,786 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<link rel="icon" href="data:," />
+<title>マガタマチ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Zen+Kaku+Gothic+New:wght@500;700;900&display=swap" rel="stylesheet">
+<style>
+  :root{
+    color-scheme: light dark;
+    --bg:#dfe3ea; --bg2:#cdd4e0; --panel:#f4f6fa; --panel2:#e7ebf2;
+    --ink:#171a21; --sub:#4c5566; --line:#9aa5b8;
+    --red:#d9261c; --red-ink:#ffffff; --yellow:#f5b301; --teal:#0d9488;
+    /* 文字用と「白文字を乗せる背景」用は分ける。--red/--teal をそのまま
+       両方に使うと、どちらかのモードでコントラストが足りなくなる
+       （例：ダークの明るいティール地に白文字は約1.9:1）。 */
+    --red-solid:#b91c1c; --red-text:#b91c1c;
+    --teal-solid:#0a6b5e; --teal-text:#0a6b5e;
+    /* --ink 地（ライト=黒地／ダーク=白地）の上で読めるアクセント色 */
+    --on-ink-accent:#f5b301;
+    /* 操作可能ハイライトの枠色。黄色そのままだと明るい地で沈むので、
+       ライトでは濃い琥珀色にする（枠は3:1以上を目安） */
+    --highlight:#a86e00;
+    --chip-red:#b91c1c; --chip-blue:#1d5fd1; --chip-green:#137333;
+    --card:#fbfcfe; --card-edge:#2a2f3a; --slot:rgba(23,26,33,.07);
+    --shadow:0 10px 28px rgba(20,26,40,.22);
+    --good:#0a6b5e; --bad:#b91c1c;
+    /* Card frame color by attribute/color. Colorless is white so it
+       stands out on the black (dark) background. */
+    --edge-colorless:#ffffff; --edge-red:#e83224; --edge-blue:#2f7bff;
+    --edge-green:#1faa59; --edge-yellow:#ffc21a; --edge-purple:#9b5de5;
+    --edge-black:#454c5c;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#101318; --bg2:#171c26; --panel:#1b212e; --panel2:#232b3b;
+      --ink:#f2f4f8; --sub:#a7b1c2; --line:#3c465c;
+      --red:#e83224; --yellow:#ffc21a; --teal:#2dd4bf;
+      --card:#262f42; --card-edge:#0a0d13; --slot:rgba(255,255,255,.05);
+      --shadow:0 12px 32px rgba(0,0,0,.5);
+      --good:#2dd4bf; --bad:#ff7a6e;
+      --red-text:#ff7a6e; --teal-text:#2dd4bf;
+      --on-ink-accent:#8a5a00; --highlight:#ffc21a;
+    }
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0; color:var(--ink);
+    font-family:"Zen Kaku Gothic New","Hiragino Kaku Gothic ProN",sans-serif;
+    background:
+      repeating-linear-gradient(-45deg, transparent 0 46px, rgba(127,140,165,.07) 46px 47px),
+      linear-gradient(160deg, var(--bg2), var(--bg) 55%);
+    min-height:100dvh;
+    padding-bottom:max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px));
+  }
+  button{font:inherit; cursor:pointer; min-height:2.25rem}
+  button:disabled{cursor:not-allowed; opacity:.68}
+  button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--highlight); outline-offset:2px}
+  .screen{display:none; max-width:1120px; margin:0 auto; padding:14px 12px 32px}
+  .screen.active{display:block}
+  .display{font-family:"Dela Gothic One","Zen Kaku Gothic New",sans-serif; font-weight:400}
+
+  /* ---------- Title ---------- */
+  .poster{position:relative; text-align:center; padding:26px 10px 6px}
+  .poster .kicker{font-weight:900; letter-spacing:.35em; color:var(--sub); font-size:.8rem; margin:0 0 8px}
+  .poster h1{
+    margin:0; line-height:1.12; font-size:clamp(2.9rem,12vw,5.4rem); letter-spacing:.04em;
+    transform:rotate(-2deg);
+    text-shadow:.055em .055em 0 var(--red);
+  }
+  .menu{display:grid; gap:12px; max-width:520px; margin:20px auto 0}
+  .menu-btn{
+    display:flex; align-items:center; gap:12px; text-align:left; width:100%;
+    background:var(--panel); color:var(--ink); border:3px solid var(--ink);
+    box-shadow:5px 5px 0 var(--ink); padding:12px 16px; transition:transform .08s, box-shadow .08s;
+  }
+  .menu-btn:hover:not(:disabled){transform:translate(-2px,-2px); box-shadow:7px 7px 0 var(--ink)}
+  .menu-btn:active:not(:disabled){transform:translate(3px,3px); box-shadow:2px 2px 0 var(--ink)}
+  .menu-btn .t{font-size:1.25rem; display:block}
+  .menu-btn .d{display:block; color:var(--sub); font-size:.85rem; font-weight:700; margin-top:2px}
+  .menu-btn.primary{background:var(--red-solid); color:var(--red-ink)}
+  .menu-btn.primary .d{color:#ffffff}
+  .menu-btn .mag{flex:0 0 auto}
+  .deck-status{max-width:520px; margin:14px auto 0; text-align:center; font-weight:700; color:var(--sub)}
+  .deck-status b{color:var(--ink)}
+  .deck-status .warn{color:var(--bad)}
+  .sound-row{text-align:center; margin-top:12px}
+  .sound-toggle{white-space:nowrap}
+
+  /* ---------- Common ---------- */
+  .topbar{display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px}
+  .topbar h2{margin:0; font-size:clamp(1.4rem,5vw,2rem)}
+  .spacer{flex:1}
+  .btn{
+    background:var(--panel); color:var(--ink); border:2.5px solid var(--ink);
+    box-shadow:3px 3px 0 var(--ink); padding:8px 16px; font-weight:900;
+    transition:transform .08s, box-shadow .08s;
+  }
+  .btn:hover:not(:disabled){transform:translate(-1px,-1px); box-shadow:4px 4px 0 var(--ink)}
+  .btn:active:not(:disabled){transform:translate(2px,2px); box-shadow:1px 1px 0 var(--ink)}
+  .btn.red{background:var(--red-solid); color:var(--red-ink)}
+  .btn.yellow{background:var(--yellow); color:#171a21}
+  .btn.big{font-size:1.1rem; padding:12px 22px}
+  .panel{background:var(--panel); border:2.5px solid var(--ink); box-shadow:5px 5px 0 rgba(0,0,0,.35); padding:14px}
+  .msg{min-height:1.5em; font-weight:900}
+  .msg.err{color:var(--bad)} .msg.ok{color:var(--good)}
+
+  /* ---------- Cards ---------- */
+  .card-wrap{position:relative; width:100%}
+  .card{
+    position:relative; display:block; width:100%; aspect-ratio:5/7; padding:0;
+    background:linear-gradient(165deg, var(--card), var(--panel2));
+    /* Frame = attribute color (colorless: white). The 1px dark ring
+       outside it keeps a white frame readable on light backgrounds too. */
+    border:3px solid var(--edge, var(--edge-colorless)); border-radius:10px; color:var(--ink);
+    box-shadow:0 0 0 1px rgba(0,0,0,.55), 3px 4px 0 rgba(0,0,0,.35);
+    overflow:hidden; text-align:center;
+    transition:transform .12s, box-shadow .12s;
+  }
+  .card.color-colorless{--edge:var(--edge-colorless)}
+  .card.color-red{--edge:var(--edge-red)}
+  .card.color-blue{--edge:var(--edge-blue)}
+  .card.color-green{--edge:var(--edge-green)}
+  .card.color-yellow{--edge:var(--edge-yellow)}
+  .card.color-purple{--edge:var(--edge-purple)}
+  .card.color-black{--edge:var(--edge-black)}
+  button.card:hover{transform:translateY(-3px)}
+  .card .art{
+    position:absolute; inset:16% 8% 30%;
+    display:flex; align-items:center; justify-content:center;
+    font-family:"Dela Gothic One",sans-serif; font-size:clamp(1.4rem,6vw,2.4rem);
+    color:var(--sub);
+    background:
+      radial-gradient(circle at 50% 42%, rgba(245,179,1,.35), transparent 62%),
+      repeating-linear-gradient(45deg, transparent 0 9px, rgba(127,140,165,.14) 9px 10px);
+    border:2px solid var(--line); border-radius:6px;
+  }
+  /* カード名は省略（…）せず、名前の長さ（--name-w＝全角換算の文字数）と
+     カード幅（--card-w、置き場所ごとに設定）に合わせて縮小し、全体を表示する */
+  .card .name{
+    position:absolute; top:4.5%; left:5%; right:5%;
+    font-weight:900; line-height:1.15; letter-spacing:-.01em;
+    font-size:clamp(.62rem,2.6vw,.92rem);
+    font-size:min(clamp(.62rem,2.6vw,.92rem),
+      calc((var(--card-w,100px) - 12px) * .9 / var(--name-w,5)));
+    white-space:nowrap; overflow:hidden;
+  }
+  .card .cost{
+    position:absolute; top:15%; left:4%; z-index:2;
+    width:1.65em; height:1.65em; border-radius:50%;
+    background:var(--teal-solid); color:#ffffff; border:2px solid var(--card-edge);
+    display:flex; align-items:center; justify-content:center;
+    font-weight:900; font-size:clamp(.8rem,3vw,1.05rem);
+  }
+  .card .color-tag{
+    position:absolute; top:16.5%; right:5%; font-size:.62rem; font-weight:900;
+    color:var(--sub); border:1.5px solid var(--line); padding:0 5px; border-radius:99px;
+    background:var(--panel);
+  }
+  .card .stats{
+    position:absolute; left:5%; right:5%; bottom:4.5%;
+    display:flex; justify-content:space-between; gap:4px;
+  }
+  .card .stat{
+    flex:1; border:2px solid var(--card-edge); border-radius:6px; padding:2px 0;
+    font-weight:900; line-height:1.05; background:var(--panel);
+    display:flex; align-items:center; justify-content:center; gap:2px; min-width:0;
+  }
+  .card .stat b{font-size:clamp(.85rem,3.6vw,1.25rem); white-space:nowrap}
+  .card .stat.atk b{color:var(--red-text)}
+  .card .stat.hp.hurt b{color:var(--bad)}
+  .card .stat.hp.hurt{background:rgba(217,38,28,.14)}
+  /* 操作できるカード：黄色の太枠＋外側の帯で一目で分かるように */
+  .card.playable{
+    outline:3.5px solid var(--highlight); outline-offset:1px;
+    box-shadow:0 0 0 1px rgba(0,0,0,.55), 0 0 0 6px rgba(245,179,1,.38), 3px 4px 0 rgba(0,0,0,.35);
+  }
+  .card.targetable{outline:3.5px solid var(--red-solid); outline-offset:1px; animation:pulse .8s infinite alternate}
+  /* 効果で場のカードを選ぶ場面：候補は黄色い太枠＋「選ぶ」バッジで
+     光らせ、候補でないカードは薄くして直接タップで選ばせる */
+  .card.choice-candidate{
+    outline:4px solid var(--highlight); outline-offset:2px; cursor:pointer;
+    box-shadow:0 0 0 2px rgba(0,0,0,.55), 0 0 0 8px rgba(245,179,1,.45), 3px 4px 0 rgba(0,0,0,.35);
+    animation:pulse .8s infinite alternate;
+  }
+  .card.choice-dim{opacity:.42; filter:saturate(.45)}
+  .choice-badge{
+    position:absolute; z-index:8; top:-11px; left:50%; pointer-events:none;
+    transform:translateX(-50%) rotate(-3deg);
+    background:var(--yellow); color:#171a21; border:2.5px solid var(--ink);
+    padding:0 9px; font-weight:900; font-size:.72rem; line-height:1.5;
+    white-space:nowrap; box-shadow:2px 2px 0 rgba(0,0,0,.4);
+  }
+  /* 召喚コスト（出陣・詠唱以外で勾玉を消費する操作）の表示。
+     出陣・詠唱はカード左上の魔力の数字がそのまま消費量なので付けない。 */
+  .cost-badge{
+    position:absolute; z-index:6; bottom:-7px; left:50%; transform:translateX(-50%);
+    display:inline-flex; align-items:center; gap:2px;
+    pointer-events:none;
+    background:var(--teal-solid); color:#fff; border:2px solid var(--ink);
+    padding:0 6px; border-radius:99px; font-weight:900; font-size:.62rem;
+    line-height:1.55; white-space:nowrap; box-shadow:2px 2px 0 rgba(0,0,0,.4);
+  }
+  .cost-badge.lack{background:var(--red-solid)}
+  @keyframes pulse{from{transform:scale(1)}to{transform:scale(1.045)}}
+  .card.dim{opacity:.78}
+  /* 長押し中（0.6秒で詳細表示）：押していることが分かるよう枠と明るさで示す */
+  .card.pressing{outline:3px solid var(--ink); outline-offset:2px; animation:pressHold 0.6s linear forwards}
+  @keyframes pressHold{from{filter:brightness(1)}to{filter:brightness(1.2)}}
+  .card.lunge-up{transform:translateY(-16px) scale(1.05)}
+  .card.lunge-down{transform:translateY(16px) scale(1.05)}
+  /* 戦場は左右に並ぶので、攻撃時は相手のいる横方向へ踏み込む */
+  .card.lunge-left{transform:translateX(-18px) scale(1.06)}
+  .card.lunge-right{transform:translateX(18px) scale(1.06)}
+  .card.hit{animation:shake .35s}
+  /* 攻撃側＝黄色の枠＋「攻撃！」、対象＝赤い枠＋「対象」バッジ */
+  .card.attacker{outline:4px solid var(--highlight); outline-offset:2px; z-index:3}
+  .card.attack-target{outline:4px solid var(--red-solid); outline-offset:2px; z-index:3}
+  .fx-badge{
+    position:absolute; z-index:7; top:-11px; left:50%; pointer-events:none;
+    transform:translateX(-50%) rotate(-3deg);
+    background:var(--red-solid); color:#fff; border:2px solid var(--ink);
+    padding:1px 9px; font-weight:900; font-size:.74rem; line-height:1.5;
+    white-space:nowrap; box-shadow:2px 2px 0 rgba(0,0,0,.4);
+    animation:badgePop .25s ease-out;
+  }
+  .fx-badge.atk{background:var(--yellow); color:#171a21}
+  @keyframes badgePop{from{opacity:0; margin-top:6px}to{opacity:1; margin-top:0}}
+  /* パラメータ増減フロート（火力+1／体力-2 など） */
+  .param-floats{
+    position:absolute; z-index:8; top:34%; right:-7px; pointer-events:none;
+    display:flex; flex-direction:column; align-items:flex-end; gap:3px;
+  }
+  .param-float{
+    font-weight:900; font-size:.8rem; line-height:1.45; white-space:nowrap;
+    padding:1px 8px; border:2px solid var(--ink); color:#fff;
+    box-shadow:2px 2px 0 rgba(0,0,0,.4);
+    animation:paramFloat .95s ease-out forwards;
+  }
+  .param-float.up{background:var(--teal-solid)}
+  .param-float.down{background:var(--red-solid)}
+  @keyframes paramFloat{
+    0%{opacity:0; transform:translateY(9px) scale(.85)}
+    18%{opacity:1; transform:translateY(0) scale(1.1)}
+    36%{transform:scale(1)}
+    76%{opacity:1}
+    100%{opacity:0; transform:translateY(-15px)}
+  }
+  /* 変化したパラメータ欄そのものも光らせる */
+  .card .stat.fx-up{background:rgba(13,148,136,.32); animation:statPulse .8s ease-out}
+  .card .stat.fx-down{background:rgba(217,38,28,.32); animation:statPulse .8s ease-out}
+  .card .cost.fx-up{box-shadow:0 0 0 4px rgba(13,148,136,.6)}
+  .card .cost.fx-down{box-shadow:0 0 0 4px rgba(217,38,28,.6)}
+  @keyframes statPulse{0%{transform:scale(1)}35%{transform:scale(1.2)}100%{transform:scale(1)}}
+  @keyframes shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-5px)}55%{transform:translateX(5px)}80%{transform:translateX(-3px)}}
+  .dmg-float{
+    position:absolute; z-index:5; top:22%; left:50%; transform:translateX(-50%);
+    font-family:"Dela Gothic One",sans-serif; font-size:1.7rem; color:var(--red-text);
+    text-shadow:2px 2px 0 var(--panel), -1px -1px 0 var(--panel);
+    animation:floatUp .8s ease-out forwards; pointer-events:none;
+  }
+  @keyframes floatUp{from{opacity:0; margin-top:10px}25%{opacity:1}to{opacity:0; margin-top:-26px}}
+  /* 自分の待機の破壊：カードの下に置く（カードの上に重ねると
+     名前・魔力の数字と重なって読めなくなるため）。自分の待機の行は
+     ボタンの高さ分を常に空けておき、ボタンが出ても消えても
+     盤面のレイアウトが上下しない。消費する勾玉の量もラベルに出す */
+  #bench-you{padding-bottom:25px}
+  .destroy-btn{
+    position:absolute; z-index:4; left:50%; bottom:-26px; transform:translateX(-50%);
+    min-height:23px; min-width:58px;
+    display:inline-flex; align-items:center; justify-content:center; gap:3px;
+    background:var(--yellow); color:#171a21; border:2.5px solid var(--ink);
+    outline:2px solid var(--highlight); outline-offset:1px;
+    font-size:.64rem; font-weight:900; padding:1px 7px; border-radius:99px;
+    box-shadow:2px 2px 0 rgba(0,0,0,.4); white-space:nowrap;
+  }
+  .slot{
+    aspect-ratio:5/7; width:100%; border:2.5px dashed var(--line); border-radius:10px;
+    background:var(--slot); display:flex; align-items:center; justify-content:center;
+    color:var(--sub); font-weight:900; font-size:.8rem; letter-spacing:.2em;
+  }
+  /* 置ける場所（空き待機・空き戦場）：カードを出せる間だけ黄色く光らせる */
+  .slot.actionable{
+    border:3px dashed var(--highlight); color:var(--ink);
+    background:rgba(245,179,1,.18);
+    box-shadow:inset 0 0 0 2px rgba(245,179,1,.35);
+  }
+  .card-back{
+    aspect-ratio:5/7; width:100%; border:3px solid var(--card-edge); border-radius:10px;
+    background:
+      radial-gradient(circle at 50% 45%, rgba(245,179,1,.5), transparent 55%),
+      repeating-linear-gradient(-45deg, #232b3b 0 10px, #171c26 10px 20px);
+    display:flex; align-items:center; justify-content:center; color:#ffc21a;
+    font-family:"Dela Gothic One",sans-serif; font-size:1.2rem;
+    box-shadow:3px 4px 0 rgba(0,0,0,.35);
+  }
+
+  /* Mini cards (bench / hand): numbers only, details on 0.6s long-press */
+  .card.mini .color-tag{display:none}
+  .card.mini .name{
+    font-size:.55rem;
+    font-size:min(.55rem, calc((var(--card-w,60px) - 10px) * .95 / var(--name-w,5)));
+    letter-spacing:-.02em; top:3%; left:2%; right:2%;
+  }
+  /* 手札はカード自体が大きくなった分、名前・数字も少し大きくする
+     （長い名前は上の縮小計算で全体が収まる大きさまで下がる） */
+  .hand-row .card.mini .name{
+    font-size:.64rem;
+    font-size:min(.64rem, calc((var(--card-w,76px) - 10px) * .95 / var(--name-w,5)));
+  }
+  .hand-row .card.mini .cost{font-size:.8rem}
+  .hand-row .card.mini .stat b{font-size:.95rem}
+  .hand-row .card.mini .art{font-size:1.25rem}
+  .card.mini .art{inset:15% 7% 25%; font-size:1.1rem}
+  .card.mini .cost{top:19%; width:1.45em; height:1.45em; font-size:.72rem}
+  .card.mini .stats{bottom:3.5%}
+  .card.mini .stat b{font-size:.84rem}
+  .card.mini .stat .stat-icon{width:.92em; height:.92em}
+  .card{-webkit-touch-callout:none; user-select:none; -webkit-user-select:none}
+  #card-detail{
+    position:fixed; z-index:60; width:198px; display:none; pointer-events:none;
+    background:var(--panel); color:var(--ink); border:3px solid var(--ink);
+    box-shadow:6px 6px 0 rgba(0,0,0,.4); padding:10px 10px 8px;
+  }
+  #card-detail.show{display:block}
+  #card-detail .detail-card-wrap{width:128px; margin:0 auto; --card-w:128px}
+  #card-detail .detail-name{font-weight:900; text-align:center; margin-top:8px; font-size:1.02rem}
+  #card-detail .detail-stats{margin:3px 0 2px; text-align:center; font-weight:700; color:var(--sub); line-height:1.6; font-size:.88rem}
+
+  /* ---------- Deck builder (compact: fits one screen) ----------
+     画面全体を1画面分の高さに固定し、カード一覧（.pool）だけが
+     枠の中でスクロールする。サンプルデッキは画面中央のポップアップ
+     （.sample-modal）で開くので、編集画面のレイアウトは動かない。 */
+  #screen-deck{max-width:1240px; padding:6px 10px; font-size:.84rem}
+  #screen-deck.active{
+    display:flex; flex-direction:column;
+    height:calc(100dvh - max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));
+  }
+  #screen-deck.active>*{flex:0 0 auto}
+  /* 極端に低い画面では1画面固定をやめ、ページスクロールに戻す */
+  @media(max-height:560px){
+    #screen-deck.active{height:auto}
+    #screen-deck .pool{flex:none; height:48dvh; min-height:220px}
+  }
+  #screen-deck .btn{font-size:.86rem}
+  #screen-deck .panel{padding:8px}
+  #screen-deck .topbar{margin-bottom:5px; gap:6px; flex-wrap:nowrap}
+  #screen-deck .topbar h2{font-size:clamp(1rem,3.4vw,1.2rem); white-space:nowrap}
+  #screen-deck .topbar .btn{padding:3px 10px; min-height:30px; white-space:nowrap}
+  #screen-deck .topbar .btn.big{font-size:.88rem; padding:4px 12px}
+  /* Compact summary: count, colors, message and actions in one panel. */
+  .deck-summary{padding:6px 9px; margin-bottom:5px}
+  .deck-summary-main{min-width:0}
+  @media(min-width:820px){
+    .deck-summary-main{display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:14px; align-items:center}
+    .deck-summary-main .total-row,
+    .deck-summary-main .deck-meta-row,
+    .deck-summary-main .bar{grid-column:1}
+    .deck-summary-main .deck-actions{grid-column:2; grid-row:1 / span 3; margin-top:0}
+  }
+  .total-row{display:flex; align-items:baseline; gap:3px 9px; flex-wrap:wrap; line-height:1.2}
+  .total-num{font-family:"Dela Gothic One",sans-serif; font-size:1.15rem}
+  .total-num.over{color:var(--bad)}
+  .total-row .total-of{font-weight:900}
+  .deck-rule{color:var(--sub); font-weight:700; font-size:.72rem}
+  .deck-meta-row{display:flex; align-items:center; gap:2px 9px; flex-wrap:wrap; margin-top:2px}
+  .deck-meta-row .msg{min-height:0; margin:0; font-size:.8rem}
+  #deck-colors{display:flex; flex-wrap:wrap; gap:4px}
+  #deck-colors .color-chip{margin:0; padding:0 6px; font-size:.72rem; line-height:1.45}
+  .bar{height:6px; border:2px solid var(--ink); background:var(--panel2); margin:4px 0 0}
+  .deck-actions{margin-top:5px; gap:6px}
+  .deck-actions .btn{padding:3px 9px; min-height:30px}
+  #btn-deck-recommend[aria-expanded="true"]{background:var(--ink); color:var(--on-ink-accent)}
+  @media(max-width:819px){
+    .deck-actions{display:grid; grid-template-columns:1.15fr 1.3fr .85fr; gap:5px}
+    .deck-actions .btn{padding:3px 2px; font-size:.8rem; white-space:nowrap; min-width:0}
+  }
+  /* Card list: text rows only (name / parameters / effect), no card art.
+     The list scrolls inside its own frame, not with the page. */
+  #screen-deck .pool{
+    background:var(--panel); border:2.5px solid var(--ink);
+    box-shadow:5px 5px 0 rgba(0,0,0,.35); margin:0 0 6px;
+    flex:1 1 auto; min-height:0;
+    overflow-y:auto; overflow-x:hidden;
+    overscroll-behavior:contain; -webkit-overflow-scrolling:touch;
+    scrollbar-width:thin; scrollbar-color:var(--sub) transparent;
+  }
+  .pool::-webkit-scrollbar{width:8px}
+  .pool::-webkit-scrollbar-thumb{background:var(--sub); border-radius:99px}
+  .pool::-webkit-scrollbar-track{background:transparent}
+  .pool:focus-visible{outline:3px solid var(--highlight); outline-offset:2px}
+  .pool-head,.pool-item{
+    display:grid; align-items:center; gap:4px 10px; padding:5px 10px;
+    grid-template-columns:minmax(130px,200px) 168px minmax(0,1fr) auto;
+  }
+  .pool-head{
+    position:sticky; top:0; z-index:2;
+    padding-top:4px; padding-bottom:4px; background:var(--panel2);
+    border-bottom:2.5px solid var(--ink);
+    font-size:.7rem; font-weight:900; letter-spacing:.08em; color:var(--sub);
+  }
+  .pool-item{min-width:0; border-top:1.5px solid var(--line)}
+  .pool-item:first-of-type{border-top:0}
+  .pool-head + .pool-item{border-top:0}
+  .pool-item.in-deck{background:var(--panel2)}
+  .pool-main{min-width:0}
+  .pool-name{font-weight:900; font-size:.87rem; line-height:1.25; overflow-wrap:anywhere}
+  .pool-meta{display:flex; align-items:center; flex-wrap:wrap; gap:3px 6px; margin-top:1px}
+  .pool-color{
+    display:inline-block; border:2px solid var(--ink); background:var(--panel2);
+    padding:0 6px; font-weight:900; font-size:.68rem; line-height:1.5;
+  }
+  .pool-color.color-red{background:var(--chip-red); color:#fff}
+  .pool-color.color-blue{background:var(--chip-blue); color:#fff}
+  .pool-color.color-green{background:var(--chip-green); color:#fff}
+  .pool-color.color-black{background:var(--edge-black); color:#fff}
+  .pool-tribe{color:var(--sub); font-weight:700; font-size:.74rem}
+  .pool-params{display:flex; flex-wrap:wrap; gap:3px}
+  .pool-param{
+    display:inline-flex; align-items:center; gap:3px; white-space:nowrap;
+    border:2px solid var(--ink); background:var(--panel); padding:0 6px;
+    font-weight:900; line-height:1.4; font-size:.82rem;
+  }
+  .pool-param small{font-size:.58rem; letter-spacing:.1em; color:var(--sub)}
+  .pool-param.atk b{color:var(--red-text)}
+  .pool-effect{margin:0; min-width:0; font-weight:600; font-size:.83rem; line-height:1.42; overflow-wrap:anywhere}
+  .pool-effect.none{color:var(--sub)}
+  .pool-empty{margin:0; padding:10px; font-weight:900; color:var(--sub)}
+  .code-grid>*{min-width:0}
+  .pool-item .count-row{display:flex; align-items:center; justify-content:center; gap:4px}
+  /* Phones: name + count on the first line, parameters and the full
+     effect text stacked below at full width. */
+  @media(max-width:680px){
+    #screen-deck{padding-left:7px; padding-right:7px}
+    .pool-head{display:none}
+    .pool-item{
+      grid-template-columns:minmax(0,1fr) auto;
+      grid-template-areas:"main count" "params params" "effect effect";
+      padding:6px 8px; gap:3px 8px;
+    }
+    .pool-main{grid-area:main}
+    .pool-params{grid-area:params}
+    .pool-effect{grid-area:effect}
+    .pool-item .count-row{grid-area:count}
+  }
+  .count-btn{
+    flex:0 0 auto; width:28px; height:28px; min-height:28px; border-radius:50%; border:2.5px solid var(--ink);
+    background:var(--panel); color:var(--ink); font-size:1rem; font-weight:900; line-height:1;
+    box-shadow:2px 2px 0 var(--ink); padding:0;
+  }
+  .count-btn:active:not(:disabled){transform:translate(1px,1px); box-shadow:1px 1px 0 var(--ink)}
+  .count-num{font-family:"Dela Gothic One",sans-serif; font-size:.95rem; min-width:1.6em; text-align:center}
+  .count-num small{font-size:.58rem; color:var(--sub)}
+  /* デッキコード欄：保存用と呼び出し用を常に横並びにして高さを抑える */
+  .code-grid{display:grid; grid-template-columns:1fr 1fr; gap:7px}
+  #screen-deck .code-grid .panel{padding:7px 8px}
+  .code-grid label{font-weight:900; display:block; margin-bottom:3px; font-size:.8rem}
+  /* デッキコードは1行入力（input）で、サイズ変更はできない */
+  #screen-deck .code-input{
+    width:100%; height:34px; min-height:34px; padding:5px 7px;
+    font-family:ui-monospace,Menlo,Consolas,monospace;
+    font-size:.72rem; line-height:1.35; white-space:nowrap; resize:none;
+    background:var(--panel2); color:var(--ink);
+    border:2.5px solid var(--ink); border-radius:0;
+  }
+  #screen-deck .code-grid .btn-row{margin-top:5px; gap:6px}
+  #screen-deck .code-grid .btn{padding:3px 7px; min-height:29px; font-size:.78rem; white-space:nowrap}
+  /* 読み込み結果は「読み込む」ボタンの右に固定幅で出す。
+     空のときも場所を確保するので、表示でUIがずれない */
+  #screen-deck .code-load-row{flex-wrap:nowrap; align-items:center}
+  .code-load-msg{
+    flex:0 0 6em; width:6em; min-height:29px;
+    display:inline-flex; align-items:center;
+    font-size:.76rem; font-weight:900; line-height:1.2; white-space:nowrap;
+  }
+  .code-load-msg.ok{color:var(--good)} .code-load-msg.err{color:var(--bad)}
+  #screen-deck .code-grid .msg{font-size:.76rem; min-height:0; margin:4px 0 0}
+  #screen-deck .code-grid .msg:empty{display:none}
+  @media(max-width:380px){
+    #screen-deck .code-grid .btn{padding:3px 5px; font-size:.72rem}
+    #screen-deck .code-grid .btn-row{gap:4px}
+    .code-load-msg{font-size:.7rem}
+  }
+  textarea::placeholder,.code-input::placeholder{color:var(--sub); opacity:1}
+  textarea{
+    width:100%; min-height:64px; resize:vertical; padding:10px;
+    font-family:ui-monospace,Menlo,Consolas,monospace; font-size:.95rem;
+    background:var(--panel2); color:var(--ink); border:2.5px solid var(--ink); border-radius:0;
+  }
+  .btn-row{display:flex; gap:10px; flex-wrap:wrap; margin-top:10px}
+  /* サンプルデッキは画面中央のポップアップで表示する。背景を暗くして
+     前面に出し、ポップアップの中だけがスクロールする（見出しと
+     閉じるボタンは上部に固定）。デッキ編集画面のレイアウトには
+     一切影響しない。 */
+  .sample-modal{
+    position:fixed; inset:0; z-index:55;
+    display:flex; align-items:center; justify-content:center;
+    background:rgba(8,10,15,.72);
+    padding:14px;
+    padding-bottom:max(14px, env(safe-area-inset-bottom,0px), var(--bottom-padding,0px));
+    font-size:.84rem;
+  }
+  .sample-modal[hidden]{display:none}
+  .sample-panel{
+    display:flex; flex-direction:column;
+    width:100%; max-width:880px; max-height:100%; min-height:0;
+    padding:12px 14px;
+    border-width:3.5px; box-shadow:8px 8px 0 rgba(0,0,0,.5);
+    animation:samplePop .16s ease-out;
+  }
+  @keyframes samplePop{from{opacity:0; transform:scale(.96) translateY(8px)}to{opacity:1; transform:none}}
+  .sample-panel .btn{font-size:.86rem}
+  .sample-scroll{
+    flex:1 1 auto; min-height:0; overflow-y:auto; overflow-x:hidden;
+    overscroll-behavior:contain; -webkit-overflow-scrolling:touch;
+    scrollbar-width:thin; scrollbar-color:var(--sub) transparent;
+    /* 影とフォーカス枠が切れない分の余白 */
+    padding:2px 4px 4px 2px; margin:0 -4px -4px -2px;
+  }
+  .sample-scroll::-webkit-scrollbar{width:8px}
+  .sample-scroll::-webkit-scrollbar-thumb{background:var(--sub); border-radius:99px}
+  .sample-scroll::-webkit-scrollbar-track{background:transparent}
+  .sample-head{display:flex; align-items:center; gap:5px 10px; flex-wrap:wrap; flex:0 0 auto; padding-bottom:8px; border-bottom:2.5px solid var(--ink)}
+  .sample-head h3{margin:0; font-size:1.05rem}
+  .sample-head p{margin:0; color:var(--sub); font-weight:700; font-size:.78rem; flex:1; min-width:min(220px,100%)}
+  .sample-head .btn{padding:4px 14px; min-height:32px}
+  /* 属性ごとに分けて表示し、広い画面では2列で横幅いっぱいに並べる */
+  .sample-grid{display:grid; grid-template-columns:minmax(0,1fr); gap:6px; margin-top:8px}
+  @media(min-width:640px){ .sample-grid{grid-template-columns:repeat(2,minmax(0,1fr))} }
+  .sample-group{grid-column:1/-1; font-weight:900; margin-top:4px; display:flex; align-items:center; gap:8px}
+  .sample-group::after{content:""; flex:1; border-top:2.5px solid var(--line)}
+  .sample-deck{
+    border:2.5px solid var(--ink); background:var(--panel2); padding:7px;
+    display:flex; flex-direction:column; gap:4px;
+  }
+  .sample-deck h4{margin:0; font-size:.88rem}
+  .sample-deck .chips .color-chip{margin-top:0}
+  .sample-deck p{margin:0; color:var(--sub); font-weight:700; font-size:.76rem; line-height:1.42; flex:1}
+  .sample-deck .btn{align-self:flex-start}
+
+  /* ---------- Battle (compact: fits one screen, no scrolling) ---------- */
+  #screen-battle{max-width:760px; padding:6px 8px calc(6px + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)))}
+  #screen-battle.active{
+    display:flex; flex-direction:column;
+    height:calc(100dvh - max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));
+  }
+  @media(max-height:600px){ #screen-battle.active{height:auto} }
+  #screen-battle .topbar{flex-wrap:nowrap; margin-bottom:6px; gap:6px}
+  #screen-battle .btn{min-height:34px; padding:5px 12px}
+  /* 投了ボタンは確認表示（本当に投了？）でもサイズが変わらないよう、
+     最初から確認文が収まる幅に固定する */
+  #btn-surrender{
+    flex:0 0 auto; width:7.6em; padding-left:4px; padding-right:4px;
+    white-space:nowrap; text-align:center;
+  }
+  #btn-surrender.armed{background:var(--red-solid); color:var(--red-ink)}
+  #screen-battle .sound-toggle{flex:0 0 auto; padding-left:8px; padding-right:8px}
+  #battle-order{font-weight:900; color:var(--sub); font-size:.8rem; white-space:nowrap}
+  @media(max-width:520px){ #battle-order{display:none} }
+  .battle-wrap{display:flex; flex-direction:column; flex:1; min-height:0}
+  .board{
+    position:relative; background:var(--panel); border:3px solid var(--ink);
+    box-shadow:6px 6px 0 rgba(0,0,0,.35); padding:6px 8px;
+    display:flex; flex-direction:column; justify-content:space-evenly; gap:3px; flex:1; min-height:0;
+  }
+  .info-bar{display:flex; align-items:center; gap:3px 6px; flex-wrap:nowrap; font-weight:900; font-size:.84rem; padding:0 2px; white-space:nowrap}
+  .info-bar .who{font-family:"Dela Gothic One",sans-serif; font-size:.98rem}
+  .info-bar .who.you{color:var(--teal-text)} .info-bar .who.cpu{color:var(--red-text)}
+  /* ライフ表示エリアは自分・相手とも固定サイズ。5以下はアイコンを
+     数だけ並べ、6以上は「アイコン×数」の1表示にし、ライフの数で
+     幅・高さが変わらない（中身は固定枠の中で中央に置く） */
+  .stat-target.life-target{
+    flex:0 0 82px; width:82px; height:24px; justify-content:center;
+    background:var(--panel2); border:2px solid var(--line); border-radius:4px;
+  }
+  .pips{display:inline-flex; align-items:center; gap:2px; vertical-align:middle}
+  .pips .stat-icon{width:12px; height:12px; vertical-align:middle}
+  .pips .life-off{opacity:.28}
+  .life-count{display:inline-flex; align-items:center; gap:1px; vertical-align:middle}
+  .life-count .stat-icon{width:15px; height:15px; vertical-align:middle}
+  @media(max-width:420px){
+    .info-bar{gap:3px 4px}
+    .stat-target.life-target{flex-basis:74px; width:74px; height:23px}
+    .pips{gap:1px}
+    .pips .stat-icon{width:11px; height:11px}
+  }
+  /* さらに狭い画面では、ライフ枠も含めて情報バーの各要素を詰め、
+     山札・手札・墓地の表示がはみ出さないようにする（ライフ枠は
+     この幅でも固定サイズで、数では変わらない） */
+  @media(max-width:360px){
+    .info-bar{gap:3px; font-size:.78rem}
+    .info-bar .who{font-size:.88rem}
+    .stat-target.life-target{flex-basis:64px; width:64px; height:22px}
+    .pips .stat-icon{width:10px; height:10px}
+    .life-count .stat-icon{width:13px; height:13px}
+    .magatama{gap:2px}
+    .magatama svg{width:14px; height:14px}
+    .info-bar .zone-count{padding:1px 3px; font-size:.72rem}
+  }
+  .magatama{display:inline-flex; align-items:center; gap:4px}
+  .magatama svg{width:17px; height:17px}
+  /* 勾玉アイコン：「勾玉−1」のような数値表記の「勾玉」の代わりに使う。
+     文字サイズに追従させ、数字と並んでも高さが揃うようにする */
+  .mag-icon{width:1.12em; height:1.12em; vertical-align:-.22em; flex:0 0 auto}
+  /* ライフ（赤丸）・火力（炎）・体力（盾）のアイコン。勾玉アイコンと
+     同じ大きさ・揃えで、効果文や数値の横に置く */
+  .stat-icon{width:1.12em; height:1.12em; vertical-align:-.22em; flex:0 0 auto}
+  /* 色地の増減フロート上でも沈まないようにする（赤地のライフ・
+     ティール地の体力の盾） */
+  .stat-float.down .life-body{fill:#ffffff}
+  .param-float .hp-body,.stat-float .hp-body{stroke:#ffffff}
+  .manual .stat-icon,.manual .mag-icon{width:1.05em; height:1.05em}
+  .menu-btn .mag-icon{width:20px; height:20px; vertical-align:middle}
+  /* 色地（ティール／赤）のバッジ上では白い勾玉にして地に沈まないようにし、
+     穴は地の色で抜く */
+  .cost-badge .mag-body,.stat-float .mag-body{fill:#ffffff; stroke:#171a21}
+  .cost-badge .mag-hole{fill:var(--teal-solid); stroke:#171a21}
+  .cost-badge.lack .mag-hole{fill:var(--red-solid)}
+  .stat-float.up .mag-hole{fill:var(--teal-solid); stroke:#171a21}
+  .stat-float.down .mag-hole{fill:var(--red-solid); stroke:#171a21}
+  /* 黄地の破壊ボタン上は濃いティールの勾玉＋黄の穴 */
+  .destroy-btn .mag-body{fill:var(--teal-solid); stroke:#171a21}
+  .destroy-btn .mag-hole{fill:var(--yellow); stroke:#171a21}
+  /* 効果トースト（--ink 地）上は濃いティール＋地色の穴で両モードとも読めるように */
+  #effect-toast .mag-body{fill:var(--teal-solid); stroke:var(--bg)}
+  #effect-toast .mag-hole{fill:var(--ink); stroke:var(--bg)}
+  /* 攻撃ラベル（黒地）上はティールの勾玉＋黒の穴 */
+  .attack-label .mag-body{stroke:#ffc21a}
+  .attack-label .mag-hole{fill:#171a21; stroke:#ffc21a}
+  /* ライフ／勾玉：攻撃対象・増減の表示（レイアウトは動かさない） */
+  .stat-target{
+    position:relative; display:inline-flex; align-items:center; gap:4px;
+    outline:3px solid transparent; outline-offset:2px; border-radius:4px;
+  }
+  .stat-target.fx-up{outline-color:var(--teal); background:rgba(13,148,136,.18)}
+  .stat-target.fx-down{outline-color:var(--red); background:rgba(217,38,28,.18)}
+  .stat-target.fx-target{outline-color:var(--red); background:rgba(217,38,28,.22); animation:shake .4s}
+  .stat-float{
+    position:absolute; z-index:9; left:50%; top:-5px; pointer-events:none;
+    display:inline-flex; align-items:center; gap:2px;
+    transform:translate(-50%,-100%);
+    font-weight:900; font-size:.82rem; line-height:1.45; white-space:nowrap;
+    padding:1px 8px; border:2px solid var(--ink); color:#fff;
+    box-shadow:2px 2px 0 rgba(0,0,0,.4);
+    animation:statFloat .95s ease-out forwards;
+  }
+  .stat-float.below{top:calc(100% + 5px); transform:translate(-50%,0); animation-name:statFloatBelow}
+  .stat-float.up{background:var(--teal-solid)}
+  .stat-float.down{background:var(--red-solid)}
+  @keyframes statFloat{
+    0%{opacity:0; transform:translate(-50%,-82%) scale(.85)}
+    18%{opacity:1; transform:translate(-50%,-100%) scale(1.1)}
+    36%{transform:translate(-50%,-100%) scale(1)}
+    76%{opacity:1}
+    100%{opacity:0; transform:translate(-50%,-128%)}
+  }
+  @keyframes statFloatBelow{
+    0%{opacity:0; transform:translate(-50%,-18%) scale(.85)}
+    18%{opacity:1; transform:translate(-50%,0) scale(1.1)}
+    36%{transform:translate(-50%,0) scale(1)}
+    76%{opacity:1}
+    100%{opacity:0; transform:translate(-50%,28%)}
+  }
+  /* 攻撃の矢印＋対象リング（盤面全体のオーバーレイ） */
+  #attack-fx{position:absolute; inset:0; z-index:25; pointer-events:none}
+  #attack-fx svg{position:absolute; inset:0; width:100%; height:100%; overflow:visible}
+  #attack-fx .attack-line{
+    stroke:var(--red); stroke-width:5; stroke-linecap:round;
+    stroke-dasharray:11 8; animation:dashMove .32s linear infinite;
+    filter:drop-shadow(2px 2px 0 rgba(0,0,0,.35));
+  }
+  #attack-fx .attack-line.impact{stroke-width:8; stroke-dasharray:none; animation:none}
+  @keyframes dashMove{to{stroke-dashoffset:-19}}
+  #attack-fx .attack-ring{
+    fill:none; stroke:var(--red); stroke-width:4;
+    transform-box:fill-box; transform-origin:center;
+    animation:ringPulse .45s ease-in-out infinite alternate;
+    filter:drop-shadow(2px 2px 0 rgba(0,0,0,.35));
+  }
+  @keyframes ringPulse{from{transform:scale(.86); opacity:.75}to{transform:scale(1.08); opacity:1}}
+  #attack-fx .attack-tick{stroke:var(--red); stroke-width:4; stroke-linecap:round}
+  #attack-fx .attack-burst{
+    fill:var(--yellow); stroke:var(--ink); stroke-width:2.5; stroke-linejoin:round;
+    transform-box:fill-box; transform-origin:center;
+    animation:burstPop .5s ease-out forwards;
+  }
+  @keyframes burstPop{0%{transform:scale(.3) rotate(-14deg); opacity:0}35%{opacity:1}100%{transform:scale(1.25) rotate(10deg); opacity:0}}
+  .attack-label{
+    position:absolute; transform:translate(-50%,-50%) rotate(-3deg);
+    /* --ink はダークモードで白っぽく反転するので、地は固定の黒にする
+       （白文字が白地に乗って読めなくなっていた） */
+    background:#171a21; color:#ffffff; border:2.5px solid #ffc21a;
+    padding:3px 11px; font-weight:900; font-size:.86rem; line-height:1.4;
+    white-space:nowrap; box-shadow:3px 3px 0 rgba(0,0,0,.45);
+  }
+  .zone-count{background:var(--panel2); border:2px solid var(--line); padding:1px 6px; font-size:.78rem; color:var(--ink)}
+  /* 墓地は押して中身を見られるので、押せる見た目にする */
+  button.zone-count{min-height:28px; border-color:var(--ink); box-shadow:2px 2px 0 rgba(0,0,0,.35)}
+  .zone{display:flex; align-items:center; gap:5px}
+  .zone-label{
+    writing-mode:vertical-rl; flex:0 0 auto; font-size:.68rem; font-weight:900;
+    letter-spacing:.18em; color:var(--sub); padding:4px 1px;
+  }
+  /* 操作できるカードがある場所は、場所名もハイライトする */
+  .zone:has(.card.playable) .zone-label,
+  .zone:has(.slot.actionable) .zone-label{
+    background:var(--yellow); color:#171a21;
+  }
+  .zone:has(.card.targetable) .zone-label{background:var(--red-solid); color:#fff}
+  .zone:has(.card.choice-candidate) .zone-label{background:var(--yellow); color:#171a21}
+  /* --card-w はカード名の縮小計算用（実際のカード幅と合わせる） */
+  .bench-row{flex:1; display:grid; grid-template-columns:repeat(4,60px); gap:7px; justify-content:center; --card-w:60px}
+  /* 狭い画面でも待機4枚が横にはみ出さないよう、カードを少しだけ小さくする */
+  @media(max-width:340px){ .bench-row{grid-template-columns:repeat(4,54px); gap:5px; --card-w:54px} }
+  .field-row{display:grid; grid-template-columns:100px auto 100px; gap:8px; align-items:center; justify-content:center; --card-w:100px}
+  .vs{font-family:"Dela Gothic One",sans-serif; font-size:1.25rem; color:var(--red-text); transform:rotate(-6deg)}
+  /* 手札は1行で、カードは少し大きめ（幅68〜80px、renderBattle が決める）。
+     収まらない分は縮めずに横スクロールで見る（1度に見える枚数は減ってよい）。 */
+  .hand-row{
+    flex:1; min-width:0; display:flex; flex-wrap:nowrap; gap:6px;
+    align-items:center; min-height:44px;
+    overflow-x:auto; overflow-y:hidden;
+    overscroll-behavior-x:contain; -webkit-overflow-scrolling:touch;
+    scroll-snap-type:x proximity;
+    /* ハイライト枠・召喚コスト表示が切れない分の余白 */
+    padding:6px 3px 8px;
+    scrollbar-width:thin; scrollbar-color:var(--sub) transparent;
+    --card-w:var(--hand-w,76px);
+  }
+  .hand-row::-webkit-scrollbar{height:6px}
+  .hand-row::-webkit-scrollbar-thumb{background:var(--sub); border-radius:99px}
+  .hand-row::-webkit-scrollbar-track{background:transparent}
+  .hand-row:focus-visible{outline:2.5px solid var(--highlight); outline-offset:-2px}
+  .hand-row .card-wrap{flex:0 0 auto; width:var(--hand-w,76px); scroll-snap-align:center}
+  /* Center the hand while it fits; auto margins collapse to 0 once it
+     overflows, so every card stays reachable by scrolling. */
+  .hand-row .card-wrap:first-child{margin-left:auto}
+  .hand-row .card-wrap:last-child{margin-right:auto}
+  .hand-row p{margin:auto}
+  .phase-banner{
+    flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis;
+    text-align:center; font-family:"Dela Gothic One",sans-serif;
+    font-size:clamp(.92rem,4vw,1.12rem);
+    background:var(--ink); color:var(--bg); padding:6px 8px; letter-spacing:.05em; white-space:nowrap;
+  }
+  .phase-banner .turn-no{color:var(--on-ink-accent)}
+  /* 下のボタンエリアは高さを固定する。ボタンが出ても消えても
+     （CPUターン・戦闘中の説明文だけのときも、サファイアのような
+     開始効果の選択案内が長くなっても）盤面が上下しない。
+     案内文が収まらないときはエリアの中でスクロールさせる。 */
+  .action-panel{
+    position:relative; flex:0 0 auto; height:80px;
+    display:flex; flex-direction:column; justify-content:center;
+    margin-top:4px; background:var(--panel); border:3px solid var(--ink);
+    box-shadow:4px 4px 0 rgba(0,0,0,.3); padding:4px 10px; text-align:center;
+  }
+  .action-panel .instruction{
+    font-weight:900; margin:0 0 3px; line-height:1.35; font-size:.92rem;
+    max-height:100%; overflow-y:auto; overscroll-behavior:contain;
+  }
+  .action-panel .instruction:last-child{margin-bottom:0}
+  .action-panel .btn-row{justify-content:center; margin-top:0}
+  /* 押せるボタン（戦闘開始／ターン終了・終了フェーズの選択など）は枠で示す */
+  .action-panel .btn:not(:disabled){outline:3px solid var(--highlight); outline-offset:2px}
+  /* 押せないボタン（待機がいないときの「待機を攻撃」など）：
+     薄くして読めなくするのではなく、地と文字を落として読めるままにする */
+  .action-panel .btn:disabled{
+    opacity:1; background:var(--panel2); color:var(--sub);
+    border-color:var(--line); box-shadow:none;
+  }
+  /* 対戦終了時のボタンも固定高さに収める */
+  #screen-battle .action-panel .btn.big{min-height:36px; padding:5px 16px}
+  .action-panel:has(#act-rematch) .instruction{margin-bottom:2px; font-size:.88rem; line-height:1.25}
+  /* 待機攻撃の対象選択：説明と「選び直す」を横並びにして高さを変えない */
+  .action-panel:has(#act-end-back){flex-direction:row; align-items:center; gap:10px; text-align:left}
+  .action-panel:has(#act-end-back) .instruction{flex:1; margin:0}
+  #screen-battle #act-end-back{min-height:40px; padding:6px 14px; white-space:nowrap}
+  /* 場のカードを直接選ぶ場面の案内（何を選ぶか＋タップの指示）。
+     キャンセルできる効果だけ、案内とボタンを横並びにする */
+  .action-panel .instruction.choice-instruction{font-size:.84rem; line-height:1.35; margin-bottom:0; min-width:0}
+  .choice-instruction .choice-title{color:var(--red-t
