@@ -1,0 +1,942 @@
+           if(deckCands.some(function(x){
+                 return cardOf(x).effects.some(function(e2){
+                   return e2.trig === "召喚" || e2.trig === "移動";
+                 });
+               })) score += 1.5;
+          }
+          break;
+        }
+        case "sacrificeBenchMagatama":
+          score += !benchAllies.length && !pl.bench.length ? -8
+            : pl.bench.some(function(x){
+                return cpuHasDestroyBenefit(cardOf(x));
+              }) ? 8
+            : pl.bench.some(function(x){
+                return effCost(cardOf(x), CPU, x) >= 4;
+              }) ? 4 : -6;
+          break;
+        case "passiveLifeLossMagatama": {
+          var lifeCostHands = handOthers.concat(allies).filter(function(x){
+            return cpuAllOps(cardOf(x)).some(function(o2){
+              return (o2.t === "life" && o2.n < 0) ||
+                o2.t === "lifeCostFullHeal" ||
+                o2.t === "lifeCostMaxHpUp";
+            });
+          }).length;
+          if(mode === "deploy" && benchPassive) score -= 3;
+          else score += 4 + lifeCostHands * 3 +
+            (enemy.field ? 1.5 : 0);
+          break;
+        }
+        case "passiveOwnDestroyedOldestGrave": {
+          /* 墓地の門：破壊されやすい味方・破壊時効果持ちが多いほど、
+             墓地の1番古いカードを拾い続けて手札が尽きない */
+          var destroyMates = allies.concat(handOthers).filter(function(x){
+            return cpuHasDestroyBenefit(cardOf(x));
+          }).length;
+          if(mode === "deploy" && benchPassive) score -= 3;
+          else score += 4 + destroyMates * 1.6 +
+            Math.min(grave.length, 3) * 0.8;
+          break;
+        }
+        case "graveToDeckBottomDraw":
+          /* ダイヤモンド：墓地があれば毎ターン1枚埋めて1枚引ける */
+          score += grave.length ? 4.5 : -2;
+          break;
+        case "costDownOwnFieldTribeAll": {
+          /* 世界樹：場・手札の対象種族が多いほど、出陣が安くなる */
+          var tribeMates = tribeAllies(op.tribe) +
+            tribeHand(op.tribe) * 0.5;
+          if(mode === "deploy" && benchPassive) score -= 3;
+          else score += 2 + tribeMates * 1.8;
+          break;
+        }
+        case "doubleAtkHpSelf":
+          score += 2.5;
+          break;
+        case "passiveSlimeMergeReward": {
+          var slimeHands = handOthers.filter(function(x){
+            return cardOf(x).name === "スライム";
+          }).length;
+          var slimeAllies = allies.filter(function(x){
+            return cardOf(x).name.indexOf("スライム") >= 0 &&
+              !isObject(cardOf(x));
+          }).length;
+          if(mode === "deploy") score -= 4; /* やわらかい核は待機で守る */
+          else score += slimeHands && slimeAllies ? 9
+            : slimeHands || slimeAllies ? 5 : -3;
+          break;
+        }
+        case "passiveBenchTribeUntargetable": {
+          var protectedMates2 = benchAllies.filter(function(x){
+            return cardOf(x).tribe === op.tribe;
+          }).length + handOthers.filter(function(x){
+            return cardOf(x).tribe === op.tribe;
+          }).length * 0.4;
+          if(mode === "deploy" && benchPassive)
+            score -= 2 + protectedMates2 * 1.6;
+          else score += 5 + protectedMates2 * 2.5 -
+            (protectedMates2 ? 0 : 4);
+          break;
+        }
+        case "faceDownSummon":
+          score += pl.bench.length < BENCH_MAX &&
+            handOthers.some(function(x){ return !isSpell(cardOf(x)); })
+            ? 4 : -6;
+          break;
+        case "benchMoveSelf":
+          score += benchAllies.some(function(x){
+            return cardOf(x).effects.some(function(e2){
+              return e2.trig === "移動";
+            });
+          }) ? 7 : -6;
+          break;
+        case "resummonBench":
+          score += benchAllies.some(function(x){
+            return !x.faceDown && cardOf(x).effects.some(function(e2){
+              return e2.trig === "召喚" || e2.trig === "移動";
+            });
+          }) ? 7 : -6;
+          break;
+        case "destroyHandAllDraw": case "destroyHandChooseDraw":
+          score += handOthers.length >= 3 ? 4
+            : handOthers.length >= 2 ? 1.5 : -6;
+          if(handOthers.some(function(x){
+               return cpuHasDestroyBenefit(cardOf(x));
+             })) score += 2;
+          break;
+        case "drugBuff":
+          score += pl.field && !isObject(cardOf(pl.field)) ? 6
+            : benchAllies.some(function(x){
+                return !isObject(cardOf(x));
+              }) ? 3 : -6;
+          break;
+        case "passiveSubstituteFieldTribe": {
+          var protectedMates = tribeAllies(op.tribe) +
+            tribeHand(op.tribe) * 0.4 +
+            (pl.field && cardOf(pl.field).tribe === op.tribe ? 1.5 : 0);
+          if(mode === "deploy" && benchPassive)
+            score -= 2 + protectedMates * 1.6;
+          else score += protectedMates * 2 - (protectedMates ? 0 : 2);
+          break;
+        }
+        case "passiveSummonEffectDraw": {
+          var summonHands = handOthers.filter(function(x){
+            return cardOf(x).effects.some(function(e2){
+              return e2.trig === "召喚";
+            });
+          }).length;
+          if(mode === "deploy" && benchPassive) score -= 3;
+          else score += 5 + summonHands * 2;
+          break;
+        }
+        case "passiveReviveTribeAtkUp": {
+          var graveTribe = grave.filter(function(x){
+            return cardOf(x).tribe === op.tribe;
+          }).length;
+          var reviveHands = handOthers.concat(allies).some(function(x){
+            return cpuAllOps(cardOf(x)).some(function(o2){
+              return o2.t === "graveToBench" ||
+                o2.t === "graveToBenchTribe" ||
+                o2.t === "swapBenchGrave" || o2.t === "reviveSelfOnce";
+            });
+          });
+          if(mode === "deploy" && benchPassive) score -= 3;
+          else score += graveTribe * 1.4 + (reviveHands ? 3 : 0) -
+            (graveTribe || reviveHands ? 0 : 2);
+          break;
+        }
+        case "bothGraveToDeckShuffle":
+          score += grave.length >= 3 ? 2 + grave.length * 0.8
+            : grave.length ? 0 : -5;
+          break;
+        case "grantEndDestroyOppField":
+          score += enemy.field ? 5 : -4;
+          break;
+        case "grantParasiteSpawnOwnField":
+          /* 自分の待機が多いほど、破壊された場所に寄生虫が残る */
+          score += 2 + pl.bench.length * 1.6;
+          break;
+        case "reviveSelfToFieldVanishNamed": {
+          /* 骸骨兵：墓地のスケルトンが3枚そろうほど戦場で粘る */
+          var graveNamed = grave.filter(function(x){
+            return cardOf(x).name === op.name;
+          }).length;
+          score += graveNamed >= op.need ? 6 : graveNamed * 1.2;
+          break;
+        }
+        case "transformOppFieldIfAttackDestroyed":
+          /* ミイラ：相手の戦場が強いほど、攻撃で壊されたときの
+             変化が効く */
+          score += enemy.field ? 2 + cardValue(cardOf(enemy.field)) * 0.3 : 0;
+          break;
+        case "grantEndDestroyOppCardChoose":
+          score += (enemy.field || enemy.bench.length) ? 5 : -4;
+          break;
+        case "destroyBothHandsAll":
+          score += (enemy.hand.length - handOthers.length) * 1.6;
+          break;
+        case "sapphireReturnSummon":
+          score += handOthers.some(function(x){
+            return !isSpell(cardOf(x));
+          }) ? 5 : -2;
+          break;
+        case "graveNameToDeckShuffle":
+          score += grave.some(function(x){
+            return cardOf(x).name.indexOf(op.namePart) >= 0;
+          }) ? 3 : -3;
+          break;
+        case "returnOppFieldDeployRandomBench":
+          score += enemy.field ? 3.5 : -2;
+          break;
+        case "sacrificeFieldBuffByAtk":
+          score += !pl.field ? -8
+            : cpuHasDestroyBenefit(cardOf(pl.field)) ? 7 : -6;
+          break;
+        case "barrierBenchOne":
+          score += benchAllies.length ? 3.5 : -6;
+          break;
+        case "swapOwnBenchField":
+          score += pl.field && benchAllies.length ? 4 : -6;
+          break;
+        case "shootingStar":
+          score += pl.bench.length === 3 ? 6 : -6;
+          break;
+        case "balanceMagatama":
+          score += (enemy.magatama - pl.magatama) * 1.2;
+          break;
+        case "life":
+          if(n > 0) score += pl.life <= 3 ? 4 : 1.5;
+          else score += pl.life <= 2 ? -9 : -1;
+          break;
+        case "chanceLife":
+          score += pl.life <= 1 ? -10 : 0;
+          break;
+        case "darkBench":
+          score += enemy.bench.filter(function(x){
+            return supportValueOf(cardOf(x)) > 3;
+          }).length * 2.5 + (enemy.bench.length ? 1 : -4);
+          break;
+        case "addNamedToHand":
+          score += 2;
+          if(op.name && op.name.indexOf("スライム") >= 0 &&
+             allies.some(function(x){
+               return cardOf(x).name.indexOf("スライム") >= 0;
+             })) score += 3;
+          break;
+        default: break;
+      }
+    });
+  });
+  /* スライム本体は合体先・合体素材（手札のスライム）と組む */
+  if(card.name.indexOf("スライム") >= 0 && card.name !== "スライム" &&
+     handOthers.some(function(x){ return cardOf(x).name === "スライム"; }))
+    score += 3.5;
+  return score;
+}
+function deployScore(inst){
+  var c = cardOf(inst), pl = G.players[CPU], enemy = G.players[YOU].field;
+  var score = cardValue(c) - effCost(c, CPU) * 0.6;
+  if(isObject(c)) score += effAtk(inst) * 1.3 + Math.max(0, inst.hp) * 0.5;
+  /* シナジー評価：種族バフ下の出陣、待機支援を残す判断、
+     墓地参照・オブジェクト枚数参照のタイミングなど */
+  score += synergyScore(inst, "deploy");
+  if(isSpell(c) || isObject(c)) score -= 1;
+  if(enemy && !isSpell(c)){
+    var sim = duelOutcome({atk:effAtk(inst), hp:Math.max(1,inst.hp)},
+                          {atk:effAtk(enemy), hp:enemy.hp});
+    score += sim.win ? 8 + sim.myHpLeft * 0.4 : -(sim.theirHpLeft * 0.5);
+  }
+  return score;
+}
+function cpuPickDeploy(){
+  var pl = G.players[CPU];
+  var best = null, bestScore = -Infinity;
+  pl.bench.forEach(function(inst){
+    var c = cardOf(inst);
+    if(isSpell(c)) return;
+    if(isObject(c) && !inst.canDeploy) return;
+    if(pl.magatama < deployCostOf(c, CPU, inst)) return;
+    if(!isObject(c) && !deployUseful(c)) return;
+    if(inst.cannotDeploySerial === G.turnSerial) return;
+    var score = deployScore(inst);
+    if(score > bestScore){ bestScore = score; best = inst; }
+  });
+  return best;
+}
+function cpuPickHandToBench(deployNow){
+  var pl = G.players[CPU];
+  if(pl.hand.length === 0) return null;
+  if(deployNow){
+    var affordable = pl.hand.filter(function(inst){
+      var c = cardOf(inst);
+      return !isSpell(c) && !isObject(c) &&
+        inst.cannotSummonSerial !== G.turnSerial &&
+        pl.magatama - summonCostOf(c, CPU, inst) >= deployCostOf(c, CPU, inst) &&
+        deployUseful(c);
+    });
+    if(affordable.length){
+      return affordable.slice().sort(function(a,b){ return (deployScore(b) + synergyScore(b, "summon") * 0.7) - (deployScore(a) + synergyScore(a, "summon") * 0.7); })[0];
+    }
+    /* 出陣できるカードがなくても、待機には3枚まで並べる */
+    if(pl.bench.length >= 3) return null;
+  }
+  /* スライムは合体先がいなくてもそのまま待機に召喚できるので、
+     他のカードと同じ基準で出すかどうか決める（スペルは召喚できない。
+     召喚コストは魔力の半分・最低1で、払えるものだけ候補にする） */
+  var candidates = pl.hand.filter(function(inst){
+    return !isSpell(cardOf(inst)) &&
+      inst.cannotSummonSerial !== G.turnSerial &&
+      pl.magatama >= summonCostOf(cardOf(inst), CPU, inst);
+  });
+  if(!candidates.length) return null;
+  return candidates.slice().sort(function(a,b){
+    var ca = cardOf(a), cb = cardOf(b);
+    var sa = cardValue(ca) - effCost(ca, CPU, a) * 1.1 -
+      Math.max(0, effCost(ca, CPU, a) - pl.magatama) * 1.5 -
+      summonCostOf(ca, CPU, a) * 0.8 + synergyScore(a, "summon") * 1.15;
+    var sb = cardValue(cb) - effCost(cb, CPU, b) * 1.1 -
+      Math.max(0, effCost(cb, CPU, b) - pl.magatama) * 1.5 -
+      summonCostOf(cb, CPU, b) * 0.8 + synergyScore(b, "summon") * 1.15;
+    return sb - sa;
+  })[0];
+}
+async function cpuPrep(token){
+  if(!G || G.over || token !== gameToken || G.current !== CPU) return;
+  var pl = G.players[CPU];
+  await sleep(500);
+  if(token !== gameToken || G.over) return;
+
+  if(pl.bench.length >= BENCH_MAX && canDestroyOwnBench(CPU)){
+    var affordable = pl.bench.some(function(inst){
+      var c = cardOf(inst);
+      return pl.magatama >= deployCostOf(c, CPU, inst) &&
+        (isObject(c) ? !!inst.canDeploy : deployUseful(c));
+    });
+    var keepValue = function(inst){
+      return cardValue(cardOf(inst)) + supportValueOf(cardOf(inst)) +
+        synergyScore(inst, "deploy") * 0.6 -
+        (cpuHasDestroyBenefit(cardOf(inst)) ? 4 : 0);
+    };
+    var weakest = pl.bench.slice().sort(function(a,b){ return keepValue(a) - keepValue(b); })[0];
+    var bestHand = cpuPickHandToBench();
+    var stuckNoDeploy = !pl.field && !affordable;
+    var swapWorth = pl.field && bestHand &&
+      cardValue(cardOf(bestHand)) + synergyScore(bestHand, "summon") -
+        keepValue(weakest) > 5 &&
+      pl.magatama >= 1 + summonCostOf(cardOf(bestHand), CPU, bestHand);
+    if(stuckNoDeploy || swapWorth){
+      var target = stuckNoDeploy
+        ? pl.bench.slice().sort(function(a,b){
+            return (cardOf(b).cost - keepValue(b) * 0.3) -
+              (cardOf(a).cost - keepValue(a) * 0.3);
+          })[0]
+        : weakest;
+      if(destroyOwnBench(CPU, target.uid)){ renderBattle(); await sleep(700); G.fx = {}; }
+    }
+  }
+  if(token !== gameToken || G.over) return;
+
+  for(var iter=0; iter<14; iter++){
+    if(token !== gameToken || G.over) return;
+    /* シナジーが揃った手札は出陣より先に使う：スライム合体、
+       種族バフ・支援の設置、効果召喚の起点、墓地参照、回復、
+       勾玉稼ぎ（出陣コストに届かせる）など */
+    if(!pl.field && pl.bench.length < BENCH_MAX){
+      var preSummon = pl.hand.filter(function(inst){
+        var c = cardOf(inst);
+        return !isSpell(c) && inst.cannotSummonSerial !== G.turnSerial &&
+          pl.magatama >= summonCostOf(c, CPU, inst);
+      }).sort(function(a, b){
+        return synergyScore(b, "summon") - synergyScore(a, "summon");
+      })[0];
+      if(preSummon && synergyScore(preSummon, "summon") >= 7 &&
+         handToBench(CPU, preSummon.uid)){
+        renderBattle(); await sleep(700); G.fx = {};
+        continue;
+      }
+      var preCast = pl.hand.filter(function(inst){
+        var c = cardOf(inst);
+        return isCastableSpell(c) && castUseful(c) &&
+          pl.magatama >= effCost(c, CPU, inst) &&
+          synergyScore(inst, "cast") >= 7;
+      }).sort(function(a, b){
+        return synergyScore(b, "cast") - synergyScore(a, "cast");
+      })[0];
+      if(preCast && castSpellFromHand(CPU, preCast.uid)){
+        renderBattle(); await sleep(800); G.fx = {};
+        continue;
+      }
+    }
+    if(!pl.field){
+      var dep = cpuPickDeploy();
+      /* チンパンジーは手札から直接出陣できる（召喚コストがかからない） */
+      var direct = pl.hand.filter(function(inst){
+        var c = cardOf(inst);
+        return c.directDeploy && pl.magatama >= deployCostOf(c, CPU, inst) &&
+          deployUseful(c);
+      }).sort(function(a,b){ return deployScore(b) - deployScore(a); })[0];
+      if(direct && (!dep || deployScore(direct) >= deployScore(dep))){
+        if(handToField(CPU, direct.uid)){
+          renderBattle(); await sleep(800); G.fx = {};
+          continue;
+        }
+      }
+      if(dep){
+        benchToField(CPU, dep.uid);
+        renderBattle(); await sleep(800); G.fx = {};
+        continue;
+      }
+    }
+    /* 手札で一番安い召喚コスト（召喚できるカードがなければ Infinity）。
+       詠唱を後回しにするか、待機をさらに並べるかの判断に使う。 */
+    var benchCost = pl.hand.reduce(function(min, x){
+      return isSpell(cardOf(x)) || x.cannotSummonSerial === G.turnSerial
+        ? min : Math.min(min, summonCostOf(cardOf(x), CPU, x));
+    }, Infinity);
+    /* スペルは召喚できないので、効果が活きる場面で詠唱する
+       （待機の空きや戦場の有無は問わない） */
+    var castable = pl.hand.filter(function(inst){
+      var c = cardOf(inst);
+      if(!isCastableSpell(c) || !castUseful(c) ||
+         pl.magatama < effCost(c, CPU, inst))
+        return false;
+      /* 出陣を優先する：戦場が空でまだ召喚できる間は、
+         召喚を助ける煙幕以外は後回しにする */
+      var helpsSummon = c.effects.some(function(e){
+        return e.ops && e.ops.some(function(op){
+          return op.t === "faceDownSummon";
+        });
+      });
+      return !!pl.field || pl.bench.length >= BENCH_MAX || helpsSummon ||
+        pl.magatama < benchCost ||
+        !pl.hand.some(function(x){ return !isSpell(cardOf(x)); });
+    }).sort(function(a,b){ return (cardValue(cardOf(b)) + synergyScore(b, "cast") * 1.2) - (cardValue(cardOf(a)) + synergyScore(a, "cast") * 1.2); })[0];
+    if(castable && castSpellFromHand(CPU, castable.uid)){
+      renderBattle(); await sleep(800); G.fx = {};
+      continue;
+    }
+    if(pl.bench.length < BENCH_MAX && pl.hand.length > 0){
+      /* 戦場にカードが出ていても、待機には3枚まで並べる
+         （勾玉と手札に余裕があれば4枚目も出す） */
+      if(pl.field && pl.bench.length >= 3 && !(pl.magatama - benchCost >= 4 && pl.hand.length >= 3)) break;
+      if(pl.field && effAtk(pl.field) > 0 && pl.bench.length >= 1 && G.players[YOU].bench.length > 0 &&
+         pl.magatama - benchCost < END_BENCH_DAMAGE_COST) break;
+      var pick = pl.field ? cpuPickHandToBench() : cpuPickHandToBench(true);
+      if(!pick || !handToBench(CPU, pick.uid)) break;
+      renderBattle(); await sleep(700); G.fx = {};
+      continue;
+    }
+    break;
+  }
+  if(token !== gameToken || G.over) return;
+  await sleep(450);
+  proceedAfterPrep(token);
+}
+function cpuEndChoice(token){
+  if(!G || G.over || token !== gameToken) return;
+  var yourBench = G.players[YOU].bench;
+  var yourLife = G.players[YOU].life;
+  var cpuField = G.players[CPU].field;
+  var choice = "life", target = null;
+  if(yourLife > 1 && yourBench.length > 0 && cpuField &&
+     !cardOf(cpuField).noBenchAttack &&
+     cpuField.cannotSerial !== G.turnSerial &&
+     !(G.noAttackSerial && G.noAttackSerial[CPU] === G.turnSerial) &&
+     !yourBench.some(function(inst){ return cardOf(inst).shield && !inst.faceDown; }) &&
+     G.players[CPU].magatama >= END_BENCH_DAMAGE_COST){
+    var threats = yourBench.filter(function(inst){
+      var dmg = potentialAttackDamage(CPU, cpuField, YOU, inst);
+      if(isSpell(cardOf(inst)) || inst.hp > dmg || damageProtector(YOU, inst)) return false;
+      var sim = duelOutcome({atk:effAtk(inst), hp:Math.max(1,inst.hp)},
+                            {atk:effAtk(cpuField), hp:cpuField.hp});
+      return sim.win;
+    }).sort(function(a,b){
+      return (cardValue(cardOf(b)) + supportValueOf(cardOf(b))) -
+        (cardValue(cardOf(a)) + supportValueOf(cardOf(a)));
+    });
+    var strongestKillable = yourBench.filter(function(inst){
+      return inst.hp <= potentialAttackDamage(CPU, cpuField, YOU, inst) &&
+        !damageProtector(YOU, inst);
+    })
+      .sort(function(a,b){
+        return (cardValue(cardOf(b)) + supportValueOf(cardOf(b))) -
+          (cardValue(cardOf(a)) + supportValueOf(cardOf(a)));
+      })[0];
+    if(threats.length > 0 && yourLife >= 3){ choice = "bench"; target = threats[0].uid; }
+    else if(strongestKillable &&
+      cardValue(cardOf(strongestKillable)) +
+        supportValueOf(cardOf(strongestKillable)) >= 16 &&
+      yourLife >= 4){ choice = "bench"; target = strongestKillable.uid; }
+  }
+  applyEndChoice(choice, target, token);
+}
+
+/* ================= Battle rendering ================= */
+function pipsHTML(life){
+  var n = Math.max(0, life);
+  /* 5以下はアイコンを数だけ並べ、6以上は「アイコン×数」。
+     外側の固定サイズ枠（.life-target）の中で中央に置くので、
+     どちらの表示でもエリアの幅・高さは変わらない。 */
+  if(n >= 6)
+    return '<span class="life-count" role="img" aria-label="ライフ' + n + '">' +
+      LIFE_SVG + '×' + n + '</span>';
+  var s = '<span class="pips" role="img" aria-label="ライフ' + n + '">';
+  if(n === 0) s += '<span class="life-off">' + LIFE_SVG + '</span>';
+  for(var i=0;i<n;i++) s += LIFE_SVG;
+  return s + '</span>';
+}
+function statSpanHTML(kind, p, inner, title){
+  var delta = currentParamDeltas.players[p][kind];
+  var cls = "stat-target" + (kind === "life" ? " life-target" : "") +
+    (G.fx[kind + "-target-" + p] ? " fx-target" : "") +
+    (delta ? (delta > 0 ? " fx-up" : " fx-down") : "");
+  var label = kind === "life" ? "ライフ" : "勾玉";
+  var float = delta
+    ? '<span class="stat-float ' + (delta > 0 ? "up" : "down") +
+      (p === CPU ? " below" : "") + '" role="img" aria-label="' + label +
+      (delta > 0 ? "+" : "−") + Math.abs(delta) + '">' +
+      (kind === "life" ? LIFE_SVG : MAGATAMA_SVG) +
+      (delta > 0 ? "+" : "−") + Math.abs(delta) + '</span>'
+    : "";
+  return '<span class="' + cls + '" data-stat="' + kind + "-" + p +
+    '" title="' + title + '">' + inner + float + '</span>';
+}
+function infoHTML(p){
+  var pl = G.players[p];
+  return '<span class="who ' + (p===YOU?"you":"cpu") + '">' + whoName(p) + '</span>' +
+    statSpanHTML("life", p, pipsHTML(pl.life), "ライフ") +
+    statSpanHTML("magatama", p,
+      '<span class="magatama" role="img" aria-label="勾玉' + pl.magatama + '個">' +
+        MAGATAMA_SVG + '×' + pl.magatama + '</span>',
+      "勾玉") +
+    '<span class="zone-count" title="山札">山 ' + pl.deck.length + '</span>' +
+    (p===CPU ? '<span class="zone-count" title="手札" data-stat="hand-' + p + '">手 ' + pl.hand.length + '</span>' : '') +
+    '<button type="button" class="zone-count" data-grave="' + p + '" aria-label="墓地 ' + pl.grave.length + '枚">墓 ' + pl.grave.length + '</button>';
+}
+function instCardHTML(inst, cls, attrs, showFx){
+  var d = showFx === false ? null : currentParamDeltas.cards[inst.uid];
+  function fxOf(k){ return d && d[k] ? (d[k] > 0 ? "up" : "down") : null; }
+  return cardHTML(cardOf(inst), {
+    hp:inst.hp, maxHp:maxHpOf(inst), atk:effAtk(inst),
+    color:ownerOf(inst) >= 0 ? effectiveColor(ownerOf(inst), inst) : null,
+    cost:effCost(cardOf(inst), ownerOf(inst), inst), cls:cls,
+    button:!!attrs, attrs:attrs || "", uid:inst.uid,
+    atkFx:fxOf("atk"), hpFx:fxOf("hp") || fxOf("maxHp"), costFx:fxOf("cost"),
+    drug:!!inst.drugDefeat, parasite:!!inst.parasiteSpawn
+  });
+}
+function benchHTML(p){
+  var pl = G.players[p];
+  var direct = activeDirectChoice();
+  var choosing = !!direct && direct.player === YOU;
+  var html = "";
+  for(var i=0;i<BENCH_MAX;i++){
+    /* 固定スロット順に描く（空きスロットはそのまま空きとして表示） */
+    var inst = pl.bench.find(function(x){ return x.benchSlot === i; });
+    if(!inst){
+      /* 召喚できる手札がある間は、置ける待機の空きをハイライトする
+         （場のカードを選んでいる間は光らせない） */
+      var canSummonAny = !direct && p === YOU && G.current===YOU && G.phase==="prep" && !G.over &&
+        pl.hand.some(function(h){
+          var hc = cardOf(h);
+          return !isSpell(hc) && h.cannotSummonSerial !== G.turnSerial &&
+            pl.magatama >= summonCostOf(hc, YOU, h);
+        });
+      html += '<div class="slot' + (canSummonAny ? ' actionable' : '') + '">待機</div>';
+      continue;
+    }
+    var card = cardOf(inst);
+    var cls = "mini " + (G.fx[inst.uid] || "") + cardFxCls(inst);
+    var attrs = "";
+    var isCand = choosing && isChoiceCandidate(direct, inst);
+    if(choosing){
+      /* 場のカードを直接選ぶ場面：候補だけ光らせてタップ可能にし、
+         候補でない待機カードは薄くする（出陣・破壊はできない） */
+      cls += isCand ? " choice-candidate" : " choice-dim";
+      if(isCand) attrs = 'data-choice-field="' + inst.uid + '"';
+    } else {
+      if(p === YOU && G.current===YOU && G.phase==="prep" && !G.over){
+        attrs = 'data-deploy="' + inst.uid + '"';
+        if(!pl.field && pl.magatama >= deployCostOf(card, YOU, inst) &&
+           (!isObject(card) || inst.canDeploy) &&
+           inst.cannotDeploySerial !== G.turnSerial) cls += " playable";
+        else cls += " dim";
+      }
+      if(p === CPU && G.current===YOU && G.phase==="end" && G.endTargetMode){
+        attrs = 'data-end-target="' + inst.uid + '"';
+        cls += " targetable";
+      }
+    }
+    var badge = isCand ? '<span class="choice-badge">選ぶ</span>' : "";
+    if(inst.faceDown) badge += '<span class="state-badge">裏向き</span>';
+    if(inst.cannotDeploySerial === G.turnSerial)
+      badge += '<span class="state-badge warn">出陣不可</span>';
+    if(inst.noDamageSerial === G.turnSerial)
+      badge += '<span class="state-badge">ダメージ無効</span>';
+    if(inst.grantedFirst) badge += '<span class="state-badge">先攻付与</span>';
+    if(inst.grantedLast) badge += '<span class="state-badge warn">後攻付与</span>';
+    if(inst.drugDefeat) badge += '<span class="state-badge warn">敗北で破壊</span>';
+    if(inst.parasiteSpawn)
+      badge += '<span class="state-badge warn">寄生中</span>';
+    if(inst.faceDown && p === CPU){
+      /* 相手の裏向きカードは中身が見えない */
+      html += '<div class="card-wrap">' +
+        '<button type="button" class="card mini facedown ' + cls + '" data-uid="' + inst.uid + '" ' + attrs +
+        ' aria-label="裏向きのカード"><span class="facedown-label">裏向き</span></button>' +
+        badge + fxBadgesHTML(inst) +
+        (G.fx["dmg-"+inst.uid] != null ? '<span class="dmg-float">−' + G.fx["dmg-"+inst.uid] + '</span>' : '') +
+        '</div>';
+      continue;
+    }
+    html += '<div class="card-wrap">' +
+      instCardHTML(inst, cls, attrs) + badge + fxBadgesHTML(inst) +
+      paramFloatHTML(inst.uid) +
+      (p===YOU && !direct && !choiceOpen && pendingChoices.length === 0 &&
+       canDestroyOwnBench(YOU)
+        ? '<button type="button" class="destroy-btn" data-destroy-own="' + inst.uid +
+          '" title="勾玉1個を払って破壊" aria-label="勾玉1個を払って破壊">破壊 ' +
+          MAGATAMA_SVG + '−1</button>'
+        : '') +
+      (G.fx["dmg-"+inst.uid] != null ? '<span class="dmg-float">−' + G.fx["dmg-"+inst.uid] + '</span>' : '') +
+      '</div>';
+  }
+  return html;
+}
+function fieldHTML(p){
+  var pl = G.players[p];
+  var inst = pl.field;
+  var direct = activeDirectChoice();
+  var choosing = !!direct && direct.player === YOU;
+  if(!inst){
+    /* 出陣できる待機カードがある間は、空き戦場をハイライトする
+       （場のカードを選んでいる間は光らせない） */
+    var canDeployAny = !direct && p === YOU && G.current===YOU && G.phase==="prep" && !G.over &&
+      pl.bench.some(function(b){
+        return !isSpell(cardOf(b)) &&
+          (!isObject(cardOf(b)) || b.canDeploy) &&
+          pl.magatama >= deployCostOf(cardOf(b), YOU, b) &&
+          b.cannotDeploySerial !== G.turnSerial;
+      });
+    return '<div class="slot' + (canDeployAny ? ' actionable' : '') + '">戦場</div>';
+  }
+  var wonCombat = !!(G.combatVictory && G.combatVictory.player === p &&
+    G.combatVictory.uid === inst.uid);
+  var isCand = choosing && isChoiceCandidate(direct, inst);
+  var cls = (G.fx[inst.uid] || "") + cardFxCls(inst) +
+    (wonCombat ? " combat-winner" : "") +
+    (choosing ? (isCand ? " choice-candidate" : " choice-dim") : "");
+  var fieldBadge = isCand ? '<span class="choice-badge">選ぶ</span>' : "";
+  if(inst.noDamageSerial === G.turnSerial)
+    fieldBadge += '<span class="state-badge">ダメージ無効</span>';
+  if(inst.grantedFirst) fieldBadge += '<span class="state-badge">先攻付与</span>';
+  if(inst.grantedLast) fieldBadge += '<span class="state-badge warn">後攻付与</span>';
+  if(inst.drugDefeat) fieldBadge += '<span class="state-badge warn">敗北で破壊</span>';
+  if(inst.parasiteSpawn)
+    fieldBadge += '<span class="state-badge warn">寄生中</span>';
+  if(inst.cannotSerial === G.turnSerial ||
+     (G.noAttackSerial && G.noAttackSerial[p] === G.turnSerial))
+    fieldBadge += '<span class="state-badge warn">攻撃不可</span>';
+  return '<div class="card-wrap">' +
+    instCardHTML(inst, cls,
+      isCand ? 'data-choice-field="' + inst.uid + '"' : "") + fieldBadge +
+    (wonCombat ? '<span class="victory-badge" role="status">戦闘に勝利！</span>' : "") +
+    fxBadgesHTML(inst) +
+    paramFloatHTML(inst.uid) +
+    (G.fx["dmg-"+inst.uid] != null ? '<span class="dmg-float">−' + G.fx["dmg-"+inst.uid] + '</span>' : '') +
+    '</div>';
+}
+function handHTML(){
+  var pl = G.players[YOU];
+  if(pl.hand.length === 0) return '<p style="font-weight:900;color:var(--sub)">手札なし</p>';
+  /* 場のカードを直接選んでいる間（相手の選択待ちも含む）は
+     手札は操作できないので薄くして押せなくする */
+  var direct = activeDirectChoice();
+  var inPrep = !direct && G.current===YOU && G.phase==="prep" && !G.over;
+  return pl.hand.map(function(inst){
+    var card = cardOf(inst);
+    /* スペルは召喚できず詠唱する（待機の空き・戦場の有無は問わない） */
+    var canCast = inPrep && isCastableSpell(card) &&
+      pl.magatama >= effCost(card, YOU, inst); /* 詠唱は魔力分だけ */
+    var summonCost = summonCostOf(card, YOU, inst);
+    var canSummon = inPrep && !isSpell(card) && pl.bench.length < BENCH_MAX &&
+      inst.cannotSummonSerial !== G.turnSerial &&
+      pl.magatama >= summonCost;
+    /* チンパンジーは戦場が空なら手札から直接出陣する（押したときの動作） */
+    var canDirect = inPrep && card.directDeploy && !pl.field &&
+      pl.magatama >= deployCostOf(card, YOU, inst);
+    var cls = "mini " + (direct ? "choice-dim"
+      : (canSummon || canCast || canDirect) ? "playable" : "dim");
+    /* 召喚で消費する勾玉を表示する（魔力の半分・最低1、減額効果込み。
+       0個のときもアイコン「−0」と出す。
+       スペルの詠唱は魔力の数字が消費量なので付けない）。
+       勾玉が足りないときは赤くして、必要量が分かるようにする。 */
+    var badge = canDirect
+      ? '<span class="cost-badge" title="直接出陣で消費する勾玉" role="img" aria-label="直接出陣で勾玉−' +
+        deployCostOf(card, YOU, inst) + '">' + MAGATAMA_SVG + '−' + deployCostOf(card, YOU, inst) + '</span>'
+      : (inPrep && !isSpell(card) && pl.bench.length < BENCH_MAX)
+      ? '<span class="cost-badge' + (pl.magatama >= summonCost ? '' : ' lack') +
+        '" title="召喚で消費する勾玉" role="img" aria-label="召喚で勾玉−' + summonCost + '">' +
+        MAGATAMA_SVG + '−' + summonCost + '</span>'
+      : '';
+    if(inst.cannotSummonSerial === G.turnSerial)
+      badge += '<span class="state-badge warn">召喚不可</span>';
+    return '<div class="card-wrap">' +
+      instCardHTML(inst, cls,
+        direct ? "" : 'data-hand="' + inst.uid + '"', false) + badge +
+      '</div>';
+  }).join("");
+}
+function phaseLabel(){
+  if(G.over) return "対戦終了";
+  if(G.phase === "setup") return "対戦開始";
+  var who = whoName(G.current);
+  var turn = '<span class="turn-no">ターン' + G.turnCount[G.current] + '</span>';
+  var phaseName = {start:"開始効果", prep:"準備フェーズ", combat:"戦闘フェーズ",
+                   end:"終了フェーズ", endtrigger:"終了効果", done:"ターン終了"}[G.phase] || "";
+  return who + "の" + turn + "　" + phaseName;
+}
+function actionHTML(){
+  if(G.over){
+    return '<p class="instruction">対戦が終わりました。</p>' +
+      '<div class="btn-row"><button class="btn red big" id="act-rematch">もう一戦</button>' +
+      '<button class="btn big" id="act-title">タイトルへ</button></div>';
+  }
+  var direct = activeDirectChoice();
+  if(direct){
+    if(direct.player !== YOU){
+      /* オンラインで相手が場のカードを選ぶ番（候補は光らせない） */
+      return '<p class="instruction choice-instruction" role="status">' +
+        '<span class="choice-title">「' + esc(direct.sourceName) + '」の効果：</span>' +
+        notationHTML(direct.waitPrompt || "相手がカードを選んでいます…") + '</p>';
+    }
+    return '<p class="instruction choice-instruction" role="status">' +
+      '<span class="choice-title">「' + esc(direct.sourceName) + '」：' +
+        notationHTML(direct.title) + '</span>　' +
+      notationHTML(compactEffectText(direct.prompt)) +
+      '（光っているカードをタップ）</p>' +
+      (direct.cancelLabel
+        ? '<div class="btn-row"><button type="button" class="btn" id="act-choice-cancel">' +
+          esc(direct.cancelLabel) + '</button></div>'
+        : "");
+  }
+  if(G.current === CPU){
+    return '<p class="instruction">' + whoName(CPU) + 'のターン…（' +
+      ({start:"開始効果", prep:"準備中", combat:"戦闘中", end:"終了フェーズ",
+        endtrigger:"終了効果", done:"ターン終了"}[G.phase] || "行動中") + '）</p>';
+  }
+  if(G.phase === "start") return '<p class="instruction">ターン開始の効果を処理しています…</p>';
+  if(G.phase === "combat") return '<p class="instruction">戦闘中！戦場のカードが交互に攻撃し合います。</p>';
+  if(G.phase === "endtrigger") return '<p class="instruction">ターン終了の効果を処理しています…</p>';
+  if(G.phase === "done") return '<p class="instruction">ターン終了。相手のターンになります。</p>';
+  if(G.phase === "end"){
+    var yourField = G.players[YOU].field;
+    var endDmg = yourField ? effAtk(yourField) : 0;
+    if(G.endTargetMode){
+      return '<p class="instruction">相手の待機カードをタップ（' + ATK_SVG + '分の' + endDmg +
+        'ダメージ・<span role="img" aria-label="勾玉' + END_BENCH_DAMAGE_COST + '個">' +
+        MAGATAMA_SVG + END_BENCH_DAMAGE_COST + '個</span>）</p>' +
+        '<div class="btn-row"><button class="btn" id="act-end-back">選び直す</button></div>';
+    }
+    var cpuBench = G.players[CPU].bench.length;
+    var noBenchAtk = !!(yourField && cardOf(yourField).noBenchAttack);
+    /* 待機がいないとき（と、待機を攻撃できないカードのとき）は
+       「待機を攻撃」を押せない。火力0でも待機がいれば攻撃できる
+       （0ダメージでも初期体力0の待機は破壊され、被弾の効果も発動する）。
+       戦闘勝利の表示は戦場側に出すので、ここには説明文を置かない。 */
+    var canDamage = !noBenchAtk && cpuBench > 0;
+    var benchTitle = noBenchAtk ? "このカードは待機を攻撃できない"
+      : cpuBench === 0 ? "相手の待機にカードがいない"
+      : "相手の待機1枚に" + endDmg + "ダメージ（勾玉" + END_BENCH_DAMAGE_COST + "個）";
+    return '<div class="btn-row">' +
+        '<button class="btn red end-choice" id="act-end-life" title="相手のライフ-1" aria-label="ライフを攻撃（相手のライフ-1）">' + LIFE_SVG + 'を攻撃</button>' +
+        '<button class="btn yellow end-choice" id="act-end-bench" title="' + benchTitle +
+          '" aria-label="待機を攻撃（' + benchTitle + '）"' +
+          (canDamage ? "" : " disabled") + '>待機を攻撃</button>' +
+      '</div>';
+  }
+  var pl = G.players[YOU];
+  /* 準備フェーズは説明文を出さず、ボタンだけ置く。操作できる場所は
+     ハイライトで、召喚・破壊の勾玉消費はカード側の表示で示す。
+     移動できないときの注意メッセージは flashHint が一時的に出す。 */
+  /* 両者の戦場にカードがいて戦闘が発生するターン（先攻の1ターン目と
+     『氷の妖精』などで戦闘が発生しないターンを除く）は「戦闘開始」。
+     自分の戦場だけにカードがあるターンは、戦闘なしの勝利として
+     終了フェーズへ進むので「終了フェーズ」。それ以外は「ターン終了」
+     （proceedAfterPrep の分岐と合わせる。先攻の1ターン目は従来どおり
+     終了フェーズなし）。 */
+  var canBattle = !!pl.field && !!G.players[CPU].field &&
+    G.turnSerial > (G.noCombatUntilSerial || -1) &&
+    !(G.current===G.first && G.turnCount[YOU]===1);
+  var nextLabel = canBattle ? "戦闘開始"
+    : hasEmptyOpponentFieldVictory(YOU) ? "終了フェーズ" : "ターン終了";
+  return '<div class="btn-row"><button class="btn red big" id="act-end-prep">' + nextLabel + '</button></div>';
+}
+function renderBattle(){
+  if(!G) return;
+  syncCampfireHp();
+  currentParamDeltas = computeParamDeltas();
+  $("phase-banner").innerHTML = phaseLabel();
+  $("info-cpu").innerHTML = infoHTML(CPU);
+  $("info-you").innerHTML = infoHTML(YOU);
+  $("bench-cpu").innerHTML = benchHTML(CPU);
+  $("bench-you").innerHTML = benchHTML(YOU);
+  $("field-cpu").innerHTML = fieldHTML(CPU);
+  $("field-you").innerHTML = fieldHTML(YOU);
+  var handEl = $("hand-you");
+  var handScroll = handEl.scrollLeft;
+  handEl.innerHTML = handHTML();
+  $("action-panel").innerHTML = actionHTML();
+  var handCount = G.players[YOU].hand.length;
+  if(handCount > 0 && handEl.clientWidth > 0){
+    /* 手札は少し大きめに。全部収まる幅までは広げ（最大80px）、
+       収まらないときも68pxよりは縮めず横スクロールで見る。 */
+    var fit = Math.floor((handEl.clientWidth - 6 - 6 * (handCount - 1)) / handCount);
+    var hw = Math.max(68, Math.min(80, fit));
+    handEl.style.setProperty("--hand-w", hw + "px");
+    handEl.style.setProperty("--card-w", hw + "px");
+  }
+  handEl.scrollLeft = handScroll;
+  bindActionButtons();
+  drawAttackFx();
+  refreshCardDetail();
+  /* 演出が出ている描画では、消去タイマーを必ず張る（全体・ランダム
+     攻撃のハイライト・矢印・対象表示が残り続けないように） */
+  scheduleFxClear();
+  /* オンライン：フェーズが進んだら、届いていた相手の操作を適用する */
+  if(battleMode === "online") pumpOnlineQueue();
+}
+function bindActionButtons(){
+  var token = gameToken;
+  var choiceCancel = $("act-choice-cancel");
+  if(choiceCancel) choiceCancel.addEventListener("click", function(){
+    resolveChoice(null, false);
+  });
+  var endPrep = $("act-end-prep");
+  if(endPrep) endPrep.addEventListener("click", function(){
+    if(G.current===YOU && G.phase==="prep"){
+      G.phase = "done"; renderBattle();
+      if(battleMode === "online") sendOnlineAction({kind:"endPrep"});
+      proceedAfterPrep(token);
+    }
+  });
+  var endLife = $("act-end-life");
+  if(endLife) endLife.addEventListener("click", function(){
+    if(G.phase==="end" && !G.endTargetMode){
+      applyEndChoice("life", null, token);
+      /* applyEndChoice は同期部分（フェーズ遷移）だけ済んだ時点で
+         ハッシュを取る。相手側も同じ時点で比べる。 */
+      if(battleMode === "online")
+        sendOnlineAction({kind:"endChoice", choice:"life", uid:null});
+    }
+  });
+  var endBench = $("act-end-bench");
+  if(endBench) endBench.addEventListener("click", function(){
+    if(G.phase==="end" && G.players[YOU].field &&
+       !cardOf(G.players[YOU].field).noBenchAttack &&
+       G.players[CPU].bench.length > 0 && G.players[YOU].magatama >= END_BENCH_DAMAGE_COST){ G.endTargetMode = true; renderBattle(); }
+  });
+  var endBack = $("act-end-back");
+  if(endBack) endBack.addEventListener("click", function(){
+    G.endTargetMode = false; renderBattle();
+  });
+  var rematch = $("act-rematch");
+  if(rematch) rematch.addEventListener("click", function(){
+    if(battleMode === "online") requestOnlineRematch();
+    else { hideOverlay(); startBattle(); }
+  });
+  var title = $("act-title");
+  if(title) title.addEventListener("click", function(){ leaveBattleTo("title"); });
+}
+
+$("board").addEventListener("click", function(e){
+  if(!G || G.over) return;
+  /* 場のカードを直接選ぶ場面：光っている候補のタップだけを受け付け、
+     それ以外（出陣・召喚・破壊・墓地表示など）は止める。
+     長押しの詳細表示は pointer 側で処理されるのでそのまま使える。 */
+  var direct = activeDirectChoice();
+  if(direct){
+    if(direct.player === YOU){
+      var candEl = e.target.closest("[data-choice-field]");
+      if(candEl) resolveChoice(+candEl.getAttribute("data-choice-field"), false);
+    }
+    return;
+  }
+  var graveBtn = e.target.closest("[data-grave]");
+  if(graveBtn){
+    var p = +graveBtn.getAttribute("data-grave");
+    /* 墓地一覧はカード名だけを表示する（効果は出さない） */
+    var names = G.players[p].grave.map(function(inst){
+      return '<span class="grave-name">' + esc(cardOf(inst).name) + '</span>';
+    });
+    showOverlay('<h2 style="font-size:1.6rem">' + whoName(p) + 'の墓地（' + names.length + '枚）</h2>' +
+      '<div class="grave-list">' + (names.length ? names.join("") : "まだ何もありません。") + '</div>' +
+      '<div class="btn-row"><button class="btn big" id="ov-close">閉じる</button></div>');
+    $("ov-close").addEventListener("click", hideOverlay);
+    return;
+  }
+  if(G.current !== YOU) return;
+  var destroyBtn = e.target.closest("[data-destroy-own]");
+  if(destroyBtn){
+    var destroyUid = +destroyBtn.getAttribute("data-destroy-own");
+    G.fx = {}; /* 前の効果の演出と混ざらないよう先に消す */
+    if(destroyOwnBench(YOU, destroyUid)){
+      /* 描画後に G.fx を消すだけだと画面に演出が残るので、
+         消去は scheduleFxClear のタイマーに任せる */
+      renderBattle();
+      if(battleMode === "online")
+        sendOnlineAction({kind:"prep", action:"destroy", uid:destroyUid});
+    } else renderBattle();
+    return;
+  }
+  var endTarget = e.target.closest("[data-end-target]");
+  if(endTarget && G.phase==="end" && G.endTargetMode){
+    var endUid = +endTarget.getAttribute("data-end-target");
+    applyEndChoice("bench", endUid, gameToken);
+    if(battleMode === "online")
+      sendOnlineAction({kind:"endChoice", choice:"bench", uid:endUid});
+    return;
+  }
+  if(G.phase !== "prep") return;
+  var handCard = e.target.closest("[data-hand]");
+  if(handCard){
+    var uid = +handCard.getAttribute("data-hand");
+    G.fx = {}; /* 前の効果の演出と混ざらないよう先に消す */
+    /* スペルは詠唱、チンパンジーは戦場が空なら直接出陣、それ以外は待機へ召喚 */
+    var handAction = null;
+    if(castSpellFromHand(YOU, uid)) handAction = "cast";
+    else if(handToField(YOU, uid)) handAction = "direct";
+    else if(handToBench(YOU, uid)) handAction = "bench";
+    if(handAction){
+      /* 噴火などの全体・ランダム攻撃の演出は描画後に消さず、
+         scheduleFxClear のタイマーで消して描き直す */
+      renderBattle();
+      if(battleMode === "online")
+        sendOnlineAction({kind:"prep", action:handAction, uid:uid});
+      return;
+    }
+    renderBattle(); /* 失敗時も前の演出を画面から消す */
+    var hInst = G.players[YOU].hand.find(function(x){ return x.uid === uid; });
+    var hCard = hInst ? cardOf(hInst) : null;
+    if(hInst && hInst.cannotSummonSerial === G.turnSerial)
+      flashHint("そのカードはこのターン召喚できない！");
+    else if(hCard && isSpell(hCard))
+      flashHint("勾玉が足りない！詠唱には勾玉" + effCost(hCard, YOU, hInst) + "個必要（所持" + G.players[YOU].magatama + "）");
+    else if(hCard && hCard.directDeploy && !G.players[YOU].field &&
+            G.players[YOU].bench.length >= BENCH_MAX)
+      flashHint("勾玉が足りない！直接出陣には勾玉" + deployCostOf(hCard, YOU, hInst) + "個必要（所持" + G.players[YOU].magatama + "）");
+    else if(G.players[YOU].bench.length >= BENCH_MAX)
+      flashHint("待機は" + BENCH_MAX + "枚まで！");
+    else if(hCard)
+      flashHint("勾玉が足りない！召喚には勾玉" + summonCostOf(hCard, YOU, hInst) + "個必要（所持" +
+        G.players[YOU].magatama + "）");
+    return;
+  }
+  var benchCard = e.target.closest("[data-deploy]");
+  if(benchCard){
+    var buid = +benchCard.getAttribute("data-deploy");
+    G.fx = {}; /* 前の効果の演出と混ざらないよう先に消す */
+    if(benchToField(YOU, buid)){
+      renderBattle();
+      if(battleMode === "online")
+        sendOnlineAction({kind:"prep", action
