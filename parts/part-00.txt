@@ -300,7 +300,7 @@
     box-shadow:3px 4px 0 rgba(0,0,0,.35);
   }
 
-  /* Mini cards (bench / hand): numbers only, details on 0.6s long-press */
+  /* Mini cards (bench / hand): numbers only; details on PC hover / touch 0.6s long-press */
   .card.mini .color-tag{display:none}
   .card.mini .name{
     font-size:.55rem;

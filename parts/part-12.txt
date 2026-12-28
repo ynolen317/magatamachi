@@ -58,19 +58,24 @@ $("btn-surrender").addEventListener("click", function(){
   leaveBattleTo("title");
 });
 
-/* ================= Card detail (0.6s long-press only) =================
-   短押しは召喚・出陣などの操作（移動できないときは注意メッセージ）。
-   ホバーやフォーカスでは詳細を出さない。タップで合成される
-   mouseover / focusin で詳細が開いて注意メッセージを隠すため。 */
+/* ================= Card detail (PC hover / touch long-press) =================
+   PC（マウス）はカーソルをかざした時点で表示し、カードから外れたら閉じる。
+   詳細は pointer-events:none なので表示中でもクリックはそのままカードに
+   届き、マウスでは長押し判定もしない（押して離せば従来どおり操作になる）。
+   スマホ／タッチは従来どおり0.6秒長押しで表示し、短押しは召喚・出陣などの
+   操作（移動できないときは注意メッセージ）。タップで合成される mouseover で
+   開かないよう、ホバーは pointerType === "mouse" のイベントだけで判定する。 */
 var detailEl = $("card-detail");
 var detailUid = null;
+var detailMode = null; /* "hover"（マウス）| "press"（タッチ長押し） */
+var lastMousePos = null;
 var LONG_PRESS_MS = 600;
 var longPressTimer = null, longPressStart = null, longPressPointerId = null;
 var longPressEl = null, longPressFired = false, suppressClickUntil = 0;
 
-function showCardDetail(cardEl){
+function showCardDetail(cardEl, mode){
   var card = CARD_BY_ID[cardEl.getAttribute("data-card-id")];
-  if(!card) return;
+  if(!card) return false;
   var hp = +cardEl.getAttribute("data-card-hp");
   if(isNaN(hp)) hp = card.hp;
   var maxHp = +cardEl.getAttribute("data-card-maxhp");
@@ -96,6 +101,11 @@ function showCardDetail(cardEl){
       : '') + '</p>';
   detailEl.classList.add("show");
   detailUid = cardEl.getAttribute("data-uid");
+  detailMode = mode || detailMode || "press";
+  positionCardDetail(cardEl);
+  return true;
+}
+function positionCardDetail(cardEl){
   var r = cardEl.getBoundingClientRect();
   var w = detailEl.offsetWidth, h = detailEl.offsetHeight, gap = 10;
   var x, y, side = true;
@@ -111,13 +121,43 @@ function showCardDetail(cardEl){
 function hideCardDetail(){
   detailEl.classList.remove("show");
   detailUid = null;
+  detailMode = null;
+}
+/* マウス位置にあるカードに合わせて詳細を開閉する。target が渡されれば
+   それを、なければ座標から要素を引く（再描画・スクロール後用）。
+   force のときは同じカードでも内容・位置を作り直す。 */
+function updateHoverDetail(x, y, force, target){
+  lastMousePos = {x:x, y:y};
+  var el = target || document.elementFromPoint(x, y);
+  var c = el && el.closest ? el.closest(".card") : null;
+  if(c && detailEl.contains(c)) c = null;
+  /* 裏向きカード（data-card-id なし）は中身を見せない */
+  if(!c || !CARD_BY_ID[c.getAttribute("data-card-id")]){
+    if(detailMode === "hover") hideCardDetail();
+    return;
+  }
+  if(detailMode === "hover" &&
+     detailUid === c.getAttribute("data-uid") &&
+     detailEl.classList.contains("show")){
+    if(!force) return;
+    /* スクロール／リサイズ（force==="move"）は位置だけ合わせ直す */
+    if(force === "move"){ positionCardDetail(c); return; }
+  }
+  showCardDetail(c, "hover");
 }
 function refreshCardDetail(){
-  if(!detailEl.classList.contains("show")) return;
-  var c = detailUid &&
-    document.querySelector('.card[data-uid="' + detailUid + '"]');
-  if(c) showCardDetail(c);
-  else hideCardDetail();
+  if(detailMode === "press"){
+    if(!detailEl.classList.contains("show")) return;
+    var c = detailUid &&
+      document.querySelector('.card[data-uid="' + detailUid + '"]');
+    if(c) showCardDetail(c, "press");
+    else hideCardDetail();
+    return;
+  }
+  /* ホバー中（またはカーソル位置が分かっている）なら、再描画で
+     カードが移動・入れ替わってもカーソルの下のカードに合わせ直す。
+     カーソルがカードの上に無ければ閉じたままになる。 */
+  if(lastMousePos) updateHoverDetail(lastMousePos.x, lastMousePos.y, true);
 }
 function detailCardOf(e){
   var c = e.target && e.target.closest ? e.target.closest(".card") : null;
@@ -130,7 +170,15 @@ function cancelLongPress(){
   longPressPointerId = null; longPressFired = false;
 }
 document.addEventListener("pointerdown", function(e){
-  if(e.isPrimary === false || (e.pointerType === "mouse" && e.button !== 0)) return;
+  if(e.pointerType === "mouse"){
+    /* PCはホバーで表示済み。クリック操作を邪魔しないよう閉じず、
+       長押し判定（と離したときのクリック抑止）もしない */
+    if(e.isPrimary !== false) updateHoverDetail(e.clientX, e.clientY, false, e.target);
+    return;
+  }
+  /* タッチ操作に切り替わったら、古いカーソル位置でホバー表示しない */
+  lastMousePos = null;
+  if(e.isPrimary === false) return;
   if(longPressPointerId !== null) return;
   var c = detailCardOf(e);
   /* 前の詳細が残っていると短押し時の注意メッセージを隠すので、押した時点で閉じる */
@@ -147,13 +195,38 @@ document.addEventListener("pointerdown", function(e){
     /* 長押し中に再描画されていたら、現在のカード要素で表示する */
     var uid = c.getAttribute("data-uid");
     var fresh = uid && document.querySelector('.card[data-uid="' + uid + '"]');
-    showCardDetail(fresh || c);
+    showCardDetail(fresh || c, "press");
   }, LONG_PRESS_MS);
 });
 document.addEventListener("pointermove", function(e){
+  if(e.pointerType === "mouse"){
+    if(e.isPrimary !== false) updateHoverDetail(e.clientX, e.clientY, false, e.target);
+    return;
+  }
   if(e.pointerId !== longPressPointerId || !longPressStart || longPressFired) return;
   if(Math.hypot(e.clientX - longPressStart.x, e.clientY - longPressStart.y) > 12)
     cancelLongPress();
+});
+/* カードの上に入った瞬間にも開く（要素がカーソルの下に現れた場合など） */
+document.addEventListener("pointerover", function(e){
+  if(e.pointerType === "mouse" && e.isPrimary !== false)
+    updateHoverDetail(e.clientX, e.clientY, false, e.target);
+});
+/* カーソルがウィンドウ外へ出たら閉じる */
+document.addEventListener("pointerleave", function(e){
+  if(e.pointerType !== "mouse") return;
+  lastMousePos = null;
+  if(detailMode === "hover") hideCardDetail();
+});
+/* スクロール（手札の横スクロール含む）やリサイズでカードが
+   カーソルの下から動いたら、開閉を合わせ直す */
+document.addEventListener("scroll", function(){
+  if(detailMode !== "press" && lastMousePos)
+    updateHoverDetail(lastMousePos.x, lastMousePos.y, "move");
+}, true);
+window.addEventListener("resize", function(){
+  if(detailMode !== "press" && lastMousePos)
+    updateHoverDetail(lastMousePos.x, lastMousePos.y, "move");
 });
 ["pointerup","pointercancel"].forEach(function(ev){
   document.addEventListener(ev, function(e){
@@ -164,7 +237,11 @@ document.addEventListener("pointermove", function(e){
     cancelLongPress();
   });
 });
-window.addEventListener("blur", cancelLongPress);
+window.addEventListener("blur", function(){
+  cancelLongPress();
+  lastMousePos = null;
+  if(detailMode === "hover") hideCardDetail();
+});
 document.addEventListener("click", function(e){
   if(Date.now() < suppressClickUntil && detailCardOf(e)){
     e.preventDefault(); e.stopPropagation();
